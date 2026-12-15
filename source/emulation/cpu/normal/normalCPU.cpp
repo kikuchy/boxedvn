@@ -471,7 +471,6 @@ DecodedOp* NormalCPU::getOp(U32 startIp, U32 jumpTargetFlags) {
                 }
             }
         }
-#endif
         // Account for what a requested selection actually did. A range or
         // module that is never entered produces a clean run that looks
         // exactly like one that was entered and found innocent, and acting
@@ -528,6 +527,7 @@ DecodedOp* NormalCPU::getOp(U32 startIp, U32 jumpTargetFlags) {
                 }
             }
         }
+#endif
 
         BOXEDWINE_CRITICAL_SECTION_WITH_MUTEX(memory->mutex);
         op = memory->getDecodedOp(startIp);
@@ -593,6 +593,12 @@ DecodedOp* NormalCPU::getOp(U32 startIp, U32 jumpTargetFlags) {
 }
 
 void NormalCPU::run() {
+#ifdef BOXEDWINE_INTERPRETER
+#ifdef BOXEDWINE_JIT
+#error Interpreter build must not include JIT
+#endif
+    static const bool announced = [] { klog("CPU: NormalCPU (IA-32 interpreter)"); return true; }();
+#endif
 #ifdef BOXEDWINE_MULTI_THREADED
     // Publish a coherent-enough, read-only heartbeat for the iOS first-frame
     // watchdog. These fields deliberately do not expose live CPU storage to a

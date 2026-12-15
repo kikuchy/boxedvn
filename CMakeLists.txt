@@ -44,6 +44,10 @@ include(cmake/BoxedwineSources.cmake)
 # ---------------------------------------------------------------------------
 # Options
 # ---------------------------------------------------------------------------
+option(BOXEDVN_INTERPRETER "Use only the IA-32 Normal CPU" ON)
+if(BOXEDVN_INTERPRETER AND (BOXEDVN_ENABLE_FEX64 OR BOXEDVN_ENABLE_GUEST_X64))
+    message(FATAL_ERROR "The interpreter build requires IA-32 guests")
+endif()
 option(BOXEDVN_BUILD_TESTS      "Build the host-independent unit tests"        ON)
 option(BOXEDVN_BUILD_CORE       "Build the Boxedwine emulator core"            ON)
 option(BOXEDVN_BUILD_RUNTIME    "Build the Objective-C++ runtime bridge (iOS)"  ON)
@@ -148,6 +152,9 @@ if(BOXEDVN_SDL2_ROOT)
     )
     message(STATUS "BoxedVN: SDL2 include = ${BOXEDVN_SDL2_INCLUDE_DIR}")
     message(STATUS "BoxedVN: SDL2 library = ${BOXEDVN_SDL2_LIBRARY}")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_path(BOXEDVN_SDL2_INCLUDE_DIR SDL.h PATH_SUFFIXES SDL2 REQUIRED)
+    find_library(BOXEDVN_SDL2_LIBRARY SDL2 REQUIRED)
 else()
     message(FATAL_ERROR
         "BOXEDVN_SDL2_ROOT is not set.\n"
@@ -163,6 +170,7 @@ add_library(boxedwine_softfloat STATIC ${BOXEDWINE_SOFTFLOAT})
 target_include_directories(boxedwine_softfloat PUBLIC ${BOXEDWINE_SOFTFLOAT_INCLUDE_DIRS})
 target_compile_options(boxedwine_softfloat PRIVATE -w)
 
+if(NOT BOXEDVN_INTERPRETER)
 add_library(boxedwine_asmjit STATIC ${BOXEDWINE_ASMJIT_CPP})
 target_include_directories(boxedwine_asmjit PUBLIC "${BOXEDWINE_ROOT}/lib/asmjit")
 target_compile_definitions(boxedwine_asmjit PUBLIC ASMJIT_STATIC)
@@ -175,6 +183,8 @@ if(BOXEDVN_TARGET_IOS)
     # without patching the vendored third-party source.
     target_compile_options(boxedwine_asmjit PRIVATE
         -include libkern/OSCacheControl.h)
+endif()
+
 endif()
 
 add_library(boxedwine_pugixml STATIC ${BOXEDWINE_PUGIXML})
@@ -190,7 +200,7 @@ set(BOXEDWINE_CORE_SOURCES
     ${BOXEDWINE_PLATFORM_SDL}
 )
 
-if(NOT BOXEDVN_TARGET_IOS)
+if(APPLE AND NOT BOXEDVN_TARGET_IOS)
     list(APPEND BOXEDWINE_CORE_SOURCES ${BOXEDWINE_PLATFORM_MACOS_ONLY})
     if(BOXEDVN_ENABLE_MIDI)
         list(APPEND BOXEDWINE_CORE_SOURCES ${BOXEDWINE_PLATFORM_MACOS_MIDI})
@@ -215,10 +225,14 @@ else()
     list(FILTER BOXEDWINE_CORE_SOURCES EXCLUDE REGEX "/source/util/networkutils\\.cpp$")
 endif()
 
-if(NOT BOXEDVN_TARGET_IOS)
+if(APPLE AND NOT BOXEDVN_TARGET_IOS)
     list(APPEND BOXEDWINE_CORE_SOURCES ${BOXEDWINE_PLATFORM_MACOS_ONLY})
 endif()
 
+if(BOXEDVN_INTERPRETER)
+    list(FILTER BOXEDWINE_CORE_SOURCES EXCLUDE REGEX "/cpu/(jit|armv7|armv8|x32)/|/platformThreads-(armv8|x64)")
+    list(REMOVE_ITEM BOXEDWINE_INCLUDE_DIRS "${BOXEDWINE_ROOT}/lib/asmjit")
+endif()
 add_library(boxedwine_core STATIC ${BOXEDWINE_CORE_SOURCES})
 
 target_include_directories(boxedwine_core PUBLIC
@@ -258,8 +272,17 @@ target_compile_definitions(boxedwine_core PUBLIC
     SDL2=1
     BOXEDWINE_POSIX
     BOXEDWINE_RECORDER
-    BOXEDWINE_MAC_JIT
 )
+if(BOXEDVN_INTERPRETER)
+    target_compile_definitions(boxedwine_core PUBLIC BOXEDWINE_INTERPRETER BOXEDWINE_MULTI_THREADED)
+elseif(APPLE)
+    target_compile_definitions(boxedwine_core PUBLIC BOXEDWINE_MAC_JIT)
+else()
+    message(FATAL_ERROR "Use project/linux/makefile for Linux JIT comparisons")
+endif()
+if(NOT BOXEDVN_INTERPRETER)
+    target_link_libraries(boxedwine_core PUBLIC boxedwine_asmjit)
+endif()
 
 if(BOXEDVN_ENABLE_GUEST_X64)
     # The x86-64 guest is a parallel BoxedWine ABI. It deliberately leaves the
@@ -299,7 +322,7 @@ if(BOXEDVN_DXMT_NATIVE_ARCHIVE)
     message(STATUS "BoxedVN: native DXMT archive = ${BOXEDVN_DXMT_NATIVE_ARCHIVE}")
 endif()
 
-if(NOT BOXEDVN_TARGET_IOS)
+if(APPLE AND NOT BOXEDVN_TARGET_IOS)
     # Wine's CoreAudio driver.  On iOS the SDL audio backend is used instead;
     # see cmake/BoxedwineSources.cmake.
     target_compile_definitions(boxedwine_core PUBLIC
@@ -347,7 +370,6 @@ target_compile_options(boxedwine_core PRIVATE
 target_link_libraries(boxedwine_core PUBLIC
     boxedwine_zlib
     boxedwine_softfloat
-    boxedwine_asmjit
     boxedwine_pugixml
     "${BOXEDVN_SDL2_LIBRARY}"
 )
@@ -355,6 +377,12 @@ if(BOXEDVN_TARGET_IOS)
     target_link_libraries(boxedwine_core PUBLIC "${BOXEDVN_MOLTENVK_LIBRARY}")
 endif()
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_precompile_headers(boxedwine_core PRIVATE <boxedwine.h>)
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/host.cpp" "// main in knativesystem.cpp\n")
+    add_executable(boxedwin "${CMAKE_CURRENT_BINARY_DIR}/host.cpp")
+    target_link_libraries(boxedwin PRIVATE boxedwine_core pthread dl)
+elseif(APPLE)
 find_library(AUDIOTOOLBOX_FRAMEWORK AudioToolbox REQUIRED)
 find_library(COREAUDIO_FRAMEWORK CoreAudio REQUIRED)
 find_library(FOUNDATION_FRAMEWORK Foundation REQUIRED)
@@ -364,6 +392,8 @@ target_link_libraries(boxedwine_core PUBLIC
     ${FOUNDATION_FRAMEWORK}
 )
 
+endif()
+
 if(BOXEDVN_ENABLE_MIDI)
     find_library(COREMIDI_FRAMEWORK CoreMIDI REQUIRED)
     target_link_libraries(boxedwine_core PUBLIC ${COREMIDI_FRAMEWORK})
@@ -372,7 +402,7 @@ endif()
 # ---------------------------------------------------------------------------
 # boxedvn_runtime : the narrow C ABI between Swift and the emulator
 # ---------------------------------------------------------------------------
-if(BOXEDVN_BUILD_RUNTIME)
+if(BOXEDVN_BUILD_RUNTIME AND BOXEDVN_TARGET_IOS)
     add_subdirectory(ios/runtime)
 endif()
 
