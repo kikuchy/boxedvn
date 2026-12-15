@@ -2128,6 +2128,12 @@ U32 KProcess::execve(KThread* thread, BString path, std::vector<BString>& args, 
 
     // reset memory must come after we grab the args and env
     this->heap.freeAll(this->memory);
+    // A vfork child registered its CPU in the parent's decoded-op cache.
+    // Unregister while both still share the same data. After exec the
+    // thread reset and final cleanup only see the child's new cache.
+    if (cloneVM) {
+        this->memory->threadCleanup(thread->id);
+    }
     this->memory->execvReset(cloneVM);
     cloneVM = false;
 
