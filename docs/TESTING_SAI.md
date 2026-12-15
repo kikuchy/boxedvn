@@ -1,0 +1,44 @@
+# PaintTool SAI 2 validation
+
+This is the 32-bit, no-JIT path. It is separate from the x86-64 FEX build, and
+the Linux tests do not validate the iPad or Apple Pencil hardware.
+
+Use SYSTEMAX's [SAI 2 development room](https://www.systemax.jp/en/sai/devdept.html)
+and extract the **2026-07-02b 32-bit English technical preview** to a disposable
+folder. The official English ZIP used for the Linux checks has SHA-256
+`2db5483d66fbbce40eb68ce818714b9245e44b5c0d9c6b7b584cb0e3eac83419`.
+Do not commit the ZIP, SAI files, Wine prefixes, license certificates, or
+any artwork. Restricted mode is enough to test a disposable canvas.
+SAI's own file saving, reopening, and editing of saved files require
+a valid license and count as untested unless performed with one.
+
+## On an iPad
+
+1. On a Mac with Xcode and MinGW, build a slim interpreter-only package:
+   `scripts/build-ios.sh --no-bundled-rootfs --require-tablet`.
+   Do not add `--enable-fex64`. The tablet requirement makes the build
+   fail if the new IA-32 WinTab driver cannot be built or copied into the app.
+2. Build and sign the app normally. For sideloading, use
+   `scripts/package-ipa.sh --app build/ios-Release/DerivedData/Build/Products/Release-iphoneos/BoxedVN.app`
+   and sign/install the result with your normal workflow.
+3. Import the Wine 11.0 IA-32 root filesystem ZIP in BoxedVN Settings.
+   Import the extracted SAI folder as a separate app and select `sai2.exe`.
+   Apply **SAI drawing settings**, leave network/shared files off, and choose
+   WinTab if SAI's pen tablet settings offer an input API choice. After setup,
+   disconnect any debugger and verify a cold launch offline.
+4. In a blank document on one layer, draw two separate horizontal lines
+   with the same brush/size/zoom, one light and one firm. On a screenshot,
+   compare the widths in the middle of each line, not the tapered ends.
+   Repeat in the opposite order to rule out a changed brush size.
+5. Draw 100 short strokes in a 10×10 grid without changing tools. Check each
+   cell (not just a total), then undo and redo the last stroke and verify that
+   only that cell changes. Add a second layer, draw on it, then hide and show
+   it: the first layer should remain visible and unchanged.
+6. Switch brush, erase a distinct patch, zoom, and pan. Check the canvas
+   changes as intended and that pan/zoom were not painted as strokes.
+   Close through SAI, discard the disposable canvas, and confirm the emulator
+   returns to its library. Record any result as untested if not observed.
+
+Record the BoxedVN revision and iPad/iPadOS/Pencil model with the results.
+Keep Linux synthetic pressure, real SAI rendering under Linux, and physical
+Pencil input on iPad as separate acceptance results.
