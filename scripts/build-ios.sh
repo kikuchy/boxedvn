@@ -10,6 +10,7 @@
 #                        [--skip-dependencies]
 #                        [--no-bundled-rootfs]
 #                        [--enable-fex64]
+#                        [--require-tablet]
 #                        [--wine64-runtime DIR|ARCHIVE.zip]
 #                        [--wine64-runtime-manifest FILE]
 #                        [--x64-graphics-runtime DIR]
@@ -37,6 +38,7 @@ SIGN=0
 SKIP_DEPENDENCIES=0
 NO_BUNDLED_ROOTFS=0
 ENABLE_FEX64=0
+REQUIRE_TABLET=0
 WINE64_RUNTIME_INPUT=""
 WINE64_RUNTIME_MANIFEST=""
 X64_GRAPHICS_RUNTIME_INPUT=""
@@ -56,6 +58,7 @@ while [[ $# -gt 0 ]]; do
         --skip-dependencies) SKIP_DEPENDENCIES=1; shift ;;
         --no-bundled-rootfs) NO_BUNDLED_ROOTFS=1; shift ;;
         --enable-fex64) ENABLE_FEX64=1; shift ;;
+        --require-tablet) REQUIRE_TABLET=1; shift ;;
         --wine64-runtime) [[ $# -ge 2 ]] || die "--wine64-runtime needs a value"
                            WINE64_RUNTIME_INPUT="$2"; shift 2 ;;
         --wine64-runtime-manifest) [[ $# -ge 2 ]] || die "--wine64-runtime-manifest needs a value"
@@ -120,6 +123,10 @@ require_command cmake "Install with 'brew install cmake'."
 require_command ninja "Install with 'brew install ninja'."
 require_command xcodebuild "Install Xcode from the App Store."
 require_command xcrun
+if [[ ${REQUIRE_TABLET} -eq 1 ]]; then
+    require_command "${MINGW_CC:-i686-w64-mingw32-gcc}" \
+        "Install an IA-32 MinGW compiler (brew install mingw-w64), or set MINGW_CC."
+fi
 
 require_file "${BOXEDVN_ROOT}/CMakeLists.txt" \
     "Run this from a complete clone of the repository."
@@ -397,6 +404,12 @@ Search ${BUILD_LOG} for 'BoxedVN.app' to see where it was written."
 fi
 
 ok "Built ${APP_PATH}"
+
+if [[ ${REQUIRE_TABLET} -eq 1 ]]; then
+    require_file "${APP_PATH}/wintab32.dll" "The required WinTab driver was not bundled."
+    cmp "${BOXEDVN_ROOT}/build/tablet/wintab32.dll" "${APP_PATH}/wintab32.dll" \
+        || die "The bundled WinTab driver differs from the one built for this app."
+fi
 
 # ---------------------------------------------------------------------------
 # 4. Validate the product before anyone tries to install it
