@@ -100,7 +100,6 @@ targets:
         # scripts/make-app-icon.swift.  A single 1024x1024 universal entry is
         # all iOS 17+ needs; the system derives every other size.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        CODE_SIGN_ENTITLEMENTS: app/BoxedVN.entitlements
         SWIFT_OBJC_BRIDGING_HEADER: app/BoxedVN-Bridging-Header.h
         # BVN_LIBRARY_DIR and BVN_INCLUDE_DIR are passed in by
         # scripts/build-ios.sh so the CMake build directory is not hard-coded.

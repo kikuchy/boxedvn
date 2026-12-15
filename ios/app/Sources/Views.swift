@@ -166,9 +166,9 @@ struct LibraryView: View {
                     LabeledContent("Status") {
                         HStack(spacing: 6) {
                             Circle()
-                                .fill(model.jit.isUsable ? Color.green : Color.orange)
+                                .fill(!model.jit.jitCompiledIn || model.jit.isUsable ? Color.green : Color.orange)
                                 .frame(width: 8, height: 8)
-                            Text(model.jit.isUsable ? "JIT ready" : "JIT unavailable")
+                            Text(model.jit.jitCompiledIn ? (model.jit.isUsable ? "JIT ready" : "JIT unavailable") : "IA-32 interpreter")
                         }
                     }
                 }
@@ -1180,7 +1180,7 @@ struct GameDetailView: View {
                 }
                     .disabled(!canLaunchSelection)
             } footer: {
-                if !model.jit.isUsable {
+                if model.jit.jitCompiledIn && !model.jit.isUsable {
                     Text("JIT is not available, so launching will fail. "
                          + model.jit.detail)
                         .foregroundStyle(.orange)
@@ -1399,8 +1399,12 @@ struct StatusView: View {
 
     var body: some View {
         List {
-            JITStatusSection()
-            JITHintSection()
+            if model.jit.jitCompiledIn {
+                JITStatusSection()
+                JITHintSection()
+            } else {
+                Section("CPU") { Text(model.jit.detail) }
+            }
 
             Section {
                 LabeledContent("Increased-memory entitlement",

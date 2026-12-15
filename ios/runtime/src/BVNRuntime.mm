@@ -588,6 +588,7 @@ constexpr int64_t kJitProbeTimeoutSeconds = 6;
 // alert. Nothing has been asked for yet, BVNExecMemPrepareArena remembers
 // only success, and the guest-launch path will ask again - so a user who
 // opens BoxedVN before attaching StikDebug simply gets the old behaviour.
+#ifndef BOXEDWINE_INTERPRETER
 void prepareJitArenaWithTimeout() {
     if (gJitProbeInFlight.load()) {
         return;
@@ -694,6 +695,7 @@ BVNJITReport probeJitWithTimeout() {
     return probeResult;
 }
 
+#endif
 BVNFEXBackendStage probeFexWithTimeout() {
     const BVNFEXBackendStage current = BVNFEXBackendStageReached();
     if (current == BVNFEXBackendStageExecuted) {
@@ -1112,6 +1114,7 @@ boxedvn::LaunchPreflightOutcome runLaunchPreflight(bool useFEX64,
         return boxedvn::LaunchPreflightOutcome::Rejected;
     }
 
+#ifndef BOXEDWINE_INTERPRETER
     const BVNJITReport jit = probeJitWithTimeout();
     BVNLogWrite(jit.status == BVNJITStatusAvailable ? BVNLogLevelInfo
                                                     : BVNLogLevelWarning,
@@ -1123,6 +1126,7 @@ boxedvn::LaunchPreflightOutcome runLaunchPreflight(bool useFEX64,
         return boxedvn::LaunchPreflightOutcome::TimedOut;
     }
 
+#endif
     if (useFEX64) {
         const BVNFEXBackendStage fexStage = probeFexWithTimeout();
         const char* fexReport = BVNFEXBackendReport();
@@ -1426,6 +1430,7 @@ extern "C" int BVNGuestMain(int argc, char* argv[]) {
                 (std::string("BoxedVN starting; Boxedwine core ") +
                  BVNRuntimeBoxedwineVersion()).c_str());
 
+#ifndef BOXEDWINE_INTERPRETER
     // Safe status check only: this runs unconditionally on every launch, and
     // BVNJITProbeExecute() can crash the process with no recovery possible -
     // see BVNRuntime.h. This is exactly the mistake that made every cold
@@ -1454,6 +1459,7 @@ extern "C" int BVNGuestMain(int argc, char* argv[]) {
         prepareJitArenaWithTimeout();
     }
 
+#endif
     setState(BVNRuntimeStateIdle);
 
     // Return, rather than spinning a custom run loop pump forever.
