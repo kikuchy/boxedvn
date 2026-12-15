@@ -44,6 +44,20 @@ std::string describe(const T& value) {
 
 inline std::string describe(bool value) { return value ? "true" : "false"; }
 
+// Compare and report in the same full-expression as the operands. Binding
+// a local reference to *getOptional() or getOptional()->value does not
+// extend the lifetime of the temporary optional through a later statement.
+template <typename Actual, typename Expected>
+void checkEqual(const Actual& actual, const Expected& expected,
+                const char* file, int line, const char* expression) {
+    if (!(actual == expected)) {
+        reportFailure(file, line,
+                      std::string(expression) + "\n      actual:   " +
+                          describe(actual) + "\n      expected: " +
+                          describe(expected));
+    }
+}
+
 }  // namespace boxedvn_test
 
 #define BOXEDVN_TEST(name)                                                  \
@@ -59,20 +73,9 @@ inline std::string describe(bool value) { return value ? "true" : "false"; }
         }                                                                   \
     } while (false)
 
-#define CHECK_EQ(actual, expected)                                          \
-    do {                                                                    \
-        const auto& boxedvn_actual = (actual);                              \
-        const auto& boxedvn_expected = (expected);                          \
-        if (!(boxedvn_actual == boxedvn_expected)) {                        \
-            ::boxedvn_test::reportFailure(                                  \
-                __FILE__, __LINE__,                                         \
-                std::string("CHECK_EQ(" #actual ", " #expected ")\n"        \
-                            "      actual:   ") +                           \
-                    ::boxedvn_test::describe(boxedvn_actual) +              \
-                    "\n      expected: " +                                  \
-                    ::boxedvn_test::describe(boxedvn_expected));            \
-        }                                                                   \
-    } while (false)
+#define CHECK_EQ(actual, expected)                                           \
+    ::boxedvn_test::checkEqual((actual), (expected), __FILE__, __LINE__,     \
+                               "CHECK_EQ(" #actual ", " #expected ")")
 
 // Asserts that `haystack` contains `needle`, so diagnostics can be tested for
 // the information they must carry without pinning their exact wording.
