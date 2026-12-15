@@ -29,6 +29,7 @@ extern "C" void BVNGuestPointerPositionChanged(int x, int y);
 #include "kdspaudio.h"
 #ifdef BOXEDWIN_TEST_INPUT
 #include "boxedpen.h"
+#include "../../tools/boxedwin/sdl_driver.h"
 #include <cstdlib>
 #endif
 #ifdef BOXEDWINE_IOS
@@ -247,6 +248,12 @@ bool KNativeInputSDL::getMousePos(int* x, int* y, bool allowWarp) {
     }
 #endif
     SDL_GetMouseState(x, y);
+#ifdef BOXEDWIN_TEST_INPUT
+    if (SDLFixture::enabled()) {
+        *x = SDLFixture::x;
+        *y = SDLFixture::y;
+    }
+#endif
 
     *x = xFromScreen(*x);
     *y = yFromScreen(*y);
@@ -347,6 +354,9 @@ U32 KNativeInputSDL::getInputModifiers() {
 #endif
     int x, y;
     unsigned int result = SDL_GetMouseState(&x, &y);
+#ifdef BOXEDWIN_TEST_INPUT
+    if (SDLFixture::enabled() && SDLFixture::pressed) result |= SDL_BUTTON_LMASK;
+#endif
     U32 modifiers = 0;
     if (result & SDL_BUTTON_LMASK) {
         modifiers |= NATIVE_LEFT_BUTTON_MASK;
@@ -405,6 +415,9 @@ bool KNativeInputSDL::key(U32 sdlScanCode, U32 key, U32 down) {
 
 bool KNativeInputSDL::waitForEvent(U32 ms) {
     SDL_Event e = { 0 };
+#ifdef BOXEDWIN_TEST_INPUT
+    if (SDLFixture::enabled() && ms > 5) ms = 5;
+#endif
     if (SDL_WaitEventTimeout(&e, ms) == 1) {
 #ifdef BOXEDWINE_MULTI_THREADED
         if (handleSdlCallbackEvent(&e)) {
@@ -418,6 +431,9 @@ bool KNativeInputSDL::waitForEvent(U32 ms) {
 }
 
 bool KNativeInputSDL::processEvents() {
+#ifdef BOXEDWIN_TEST_INPUT
+    if (SDLFixture::enabled()) SDLFixture::poll(*this);
+#endif
     SDL_Event e = {};
 
 #ifdef BOXEDWINE_IOS
@@ -752,6 +768,7 @@ void KNativeInputSDL::processCustomEvents(std::function<bool(bool isKeyDown, int
 
 bool KNativeInputSDL::handlSdlEvent(SDL_Event* e) {
 #ifdef BOXEDWIN_TEST_INPUT
+    if (e->type == SDL_WINDOWEVENT) SDLFixture::windowID = e->window.windowID;
     // Linux drawing tests use the same 16-bit coordinates as the UIKit overlay.
     // F6/F7 select light/firm contact. F8 restores ordinary mouse operation.
     static const bool penMouse = std::getenv("BOXEDWIN_PEN_MOUSE") != nullptr;
@@ -874,6 +891,12 @@ bool KNativeInputSDL::handlSdlEvent(SDL_Event* e) {
         // Handle up/down mouse wheel movements
         int x, y;
         SDL_GetMouseState(&x, &y);
+#ifdef BOXEDWIN_TEST_INPUT
+        if (SDLFixture::enabled()) {
+            x = SDLFixture::x;
+            y = SDLFixture::y;
+        }
+#endif
         if (!mouseWheel(e->wheel.y * 80, x, y)) {
             onMouseWheel(e->wheel.y);
         }
