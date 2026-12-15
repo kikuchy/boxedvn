@@ -453,6 +453,6 @@ endif()
 
 option(BOXEDWIN_TEST_INPUT "Inject a known pen trace into a Linux test host" OFF)
 if(BOXEDWIN_TEST_INPUT AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    set_property(SOURCE source/kernel/syscall.cpp APPEND PROPERTY
+    set_property(SOURCE source/kernel/syscall.cpp platform/sdl/knativeinputSDL.cpp APPEND PROPERTY
         COMPILE_DEFINITIONS BOXEDWIN_TEST_INPUT)
 endif()

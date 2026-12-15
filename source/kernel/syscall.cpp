@@ -2767,7 +2767,9 @@ void ksyscall(CPU* cpu, U32 eipCount) {
         } else {
 #ifdef BOXEDWIN_TEST_INPUT
             static const bool seeded = [] {
-                for (unsigned i = 0; i < 512; ++i) boxedPen.push(pattern(i));
+                if (!std::getenv("BOXEDWIN_PEN_MOUSE")) {
+                    for (unsigned i = 0; i < 512; ++i) boxedPen.push(pattern(i));
+                }
                 return true;
             }();
 #endif

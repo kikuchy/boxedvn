@@ -27,6 +27,10 @@ extern "C" void BVNGuestPointerPositionChanged(int x, int y);
 #endif
 #include "knativesystem.h"
 #include "kdspaudio.h"
+#ifdef BOXEDWIN_TEST_INPUT
+#include "boxedpen.h"
+#include <cstdlib>
+#endif
 #ifdef BOXEDWINE_IOS
 #include "BVNDXMTDisplay.h"
 #endif
@@ -747,6 +751,38 @@ void KNativeInputSDL::processCustomEvents(std::function<bool(bool isKeyDown, int
 }
 
 bool KNativeInputSDL::handlSdlEvent(SDL_Event* e) {
+#ifdef BOXEDWIN_TEST_INPUT
+    // Linux drawing tests use the same 16-bit coordinates as the UIKit overlay.
+    // F6/F7 select light/firm contact. F8 restores ordinary mouse operation.
+    static const bool penMouse = std::getenv("BOXEDWIN_PEN_MOUSE") != nullptr;
+    static U32 pressure = 0;
+    static bool touching = false;
+    if (penMouse) {
+        if (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) {
+            auto key = e->key.keysym.sym;
+            if (key == SDLK_F6 || key == SDLK_F7 || key == SDLK_F8) {
+                if (!touching && e->type == SDL_KEYDOWN)
+                    pressure = key == SDLK_F6 ? 768 : key == SDLK_F7 ? 4095 : 0;
+                return true;
+            }
+        }
+        bool motion = e->type == SDL_MOUSEMOTION;
+        bool tip = (e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP)
+                    && e->button.button == SDL_BUTTON_LEFT;
+        if (pressure && (motion || tip) && screenWidth() > 1 && screenHeight() > 1) {
+            if (tip) touching = e->type == SDL_MOUSEBUTTONDOWN;
+            auto scale = [](int value, U32 size) -> U32 {
+                if (value <= 0) return 0;
+                if ((U32)value >= size - 1) return 65535;
+                return ((U32)value * 65535 + (size - 1) / 2) / (size - 1);
+            };
+            int x = xFromScreen(motion ? e->motion.x : e->button.x);
+            int y = yFromScreen(motion ? e->motion.y : e->button.y);
+            boxedPen.push({0, SDL_GetTicks(), scale(x, screenWidth()), scale(y, screenHeight()),
+                           touching ? pressure : 0, touching, 1, 900, 0});
+        }
+    }
+#endif
 #ifdef BOXEDWINE_IOS
     // UIKit's guest overlay supplies touch input in guest coordinates. SDL's
     // synthetic touch mouse can also escape a reparented view with negative
