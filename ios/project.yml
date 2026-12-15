@@ -48,6 +48,9 @@ targets:
     platform: iOS
     sources:
       - path: app/Sources
+      - path: ../build/tablet/wintab32.dll
+        optional: true
+        buildPhase: resources
       - path: app/Resources
         optional: true
         buildPhase: resources

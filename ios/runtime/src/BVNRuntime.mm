@@ -411,6 +411,9 @@ bool acceptLaunchLocked(const BVNLaunchRequest* request, std::string& error) {
     launch.width = request->width;
     launch.height = request->height;
     launch.bitsPerPixel = request->bitsPerPixel;
+    launch.allowInternet = request->allowInternet;
+    launch.tabletEnabled = request->tabletEnabled;
+    launch.drawingGestures = request->drawingGestures;
     launch.soundEnabled = request->soundEnabled;
     launch.runThroughWine = request->runThroughWine;
     launch.useFEX64 = request->useFEX64;
@@ -763,6 +766,11 @@ bool configureMoltenVKForWineD3D(std::string& error) {
     return true;
 }
 
+#ifdef BOXEDWINE_INTERPRETER
+extern "C" void boxedWinAllowInternet(bool);
+#endif
+extern "C" void BVNConfigurePen(bool, bool);
+
 // Runs one guest session on the main thread.  Returns when the guest exits.
 void runSession(const BVNLaunchConfiguration& launch) {
     std::string error;
@@ -772,6 +780,10 @@ void runSession(const BVNLaunchConfiguration& launch) {
         return;
     }
 
+#ifdef BOXEDWINE_INTERPRETER
+    boxedWinAllowInternet(launch.allowInternet);
+#endif
+    BVNConfigurePen(launch.tabletEnabled, launch.drawingGestures);
     // The base Wine prefix lives inside the read-only rootfs ZIP. Copy only
     // its registry files into this game's writable overlay, then apply the
     // iOS compatibility policy before wineserver reads them. Imported games
@@ -801,6 +813,38 @@ void runSession(const BVNLaunchConfiguration& launch) {
         }
     }
     if (launch.runThroughWine && !launch.useFEX64) {
+        // Make the user's own fonts reachable by the guest. A guest that can
+        // find no font at all is not a cosmetic problem: a Chromium-family
+        // game stops at a CHECK in Blink's FontCache when its font collection
+        // comes back empty, which ends the whole session, and a Japanese
+        // title with no CJK face draws mojibake that then gets misread as a
+        // renderer fault. A failure here is reported and does not stop the
+        // launch - the guest may well have everything it needs already, and
+        // refusing to start it would turn a possible problem into a certain
+        // one.
+        if (const char* fontsDirectory = BVNPathFonts()) {
+            const boxedvn::GuestFontInstallResult fonts =
+                boxedvn::installGuestFonts(fontsDirectory,
+                                           launch.writableRootPath,
+                                           launch.winePrefixDriveCHostPath);
+            if (!fonts.ok) {
+                BVNLogWrite(BVNLogLevelError, "fonts", fonts.error.c_str());
+            } else if (fonts.available == 0) {
+                BVNLogWrite(BVNLogLevelInfo, "fonts",
+                            "No user fonts supplied. The guest sees only what "
+                            "the root filesystem provides; if a game reports "
+                            "an empty font collection or draws mojibake, put "
+                            ".ttf/.ttc/.otf files in Documents/Fonts through "
+                            "the Files app.");
+            } else {
+                char message[192];
+                snprintf(message, sizeof(message),
+                         "User fonts: %zu supplied, %zu newly copied into "
+                         "drive_c/windows/Fonts.",
+                         fonts.available, fonts.installed);
+                BVNLogWrite(BVNLogLevelInfo, "fonts", message);
+            }
+        }
         const boxedvn::WineRenderer renderer =
             launch.useWineD3DVulkanRenderer
             ? boxedvn::WineRenderer::Vulkan
@@ -850,38 +894,6 @@ void runSession(const BVNLaunchConfiguration& launch) {
         }
         BVNLogWrite(BVNLogLevelInfo, "prefix", prefixMessage);
 
-        // Make the user's own fonts reachable by the guest. A guest that can
-        // find no font at all is not a cosmetic problem: a Chromium-family
-        // game stops at a CHECK in Blink's FontCache when its font collection
-        // comes back empty, which ends the whole session, and a Japanese
-        // title with no CJK face draws mojibake that then gets misread as a
-        // renderer fault. A failure here is reported and does not stop the
-        // launch - the guest may well have everything it needs already, and
-        // refusing to start it would turn a possible problem into a certain
-        // one.
-        if (const char* fontsDirectory = BVNPathFonts()) {
-            const boxedvn::GuestFontInstallResult fonts =
-                boxedvn::installGuestFonts(fontsDirectory,
-                                           launch.writableRootPath,
-                                           launch.winePrefixDriveCHostPath);
-            if (!fonts.ok) {
-                BVNLogWrite(BVNLogLevelError, "fonts", fonts.error.c_str());
-            } else if (fonts.available == 0) {
-                BVNLogWrite(BVNLogLevelInfo, "fonts",
-                            "No user fonts supplied. The guest sees only what "
-                            "the root filesystem provides; if a game reports "
-                            "an empty font collection or draws mojibake, put "
-                            ".ttf/.ttc/.otf files in Documents/Fonts through "
-                            "the Files app.");
-            } else {
-                char message[192];
-                snprintf(message, sizeof(message),
-                         "User fonts: %zu supplied, %zu newly copied into "
-                         "drive_c/windows/Fonts.",
-                         fonts.available, fonts.installed);
-                BVNLogWrite(BVNLogLevelInfo, "fonts", message);
-            }
-        }
 
         // Say how many faces the guest can actually see. Whether a guest has
         // any font at all is decisive for a browser engine - an empty

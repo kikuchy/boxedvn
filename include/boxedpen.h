@@ -15,13 +15,28 @@ static_assert(sizeof(BoxedPen) == 36);
 class PenQueue {
     std::mutex lock;
     BoxedPen records[512]{};
+    uint32_t estimates[512]{};
     uint32_t next = 0, pending = 0;
 public:
-    void push(BoxedPen p) {
+    void push(BoxedPen p, uint32_t estimate = 0) {
         std::lock_guard guard(lock);
         p.serial = next + 1;
+        estimates[next % 512] = estimate;
         records[next++ % 512] = p;
         if (pending < 512) ++pending;
+    }
+    // Refine only samples still waiting for the guest. Never replay a stroke.
+    void correct(uint32_t estimate, uint32_t pressure) {
+        if (!estimate) return;
+        std::lock_guard guard(lock);
+        for (uint32_t i = 1; i <= pending; ++i) {
+            uint32_t slot = (next - i) % 512;
+            if (estimates[slot] == estimate && records[slot].contact) {
+                records[slot].pressure = pressure;
+                estimates[slot] = 0;
+                break;
+            }
+        }
     }
     bool pop(BoxedPen& p) {
         std::lock_guard guard(lock);

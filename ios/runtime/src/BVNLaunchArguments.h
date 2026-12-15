@@ -61,6 +61,9 @@ struct BVNLaunchConfiguration {
     uint32_t width = 0;
     uint32_t height = 0;
     uint32_t bitsPerPixel = 0;
+    bool allowInternet = false;
+    bool tabletEnabled = false;
+    bool drawingGestures = false;
     bool soundEnabled = true;
     bool runThroughWine = true;
     // Select the x86-64 process path and its optional FEX CPU backend. This is

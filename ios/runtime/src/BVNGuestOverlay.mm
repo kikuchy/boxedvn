@@ -40,6 +40,16 @@
 #import "BVNGuestOverlay.h"
 
 #include "BVNRuntime.h"
+#include "boxedpen.h"
+
+static bool tabletEnabled;
+static bool drawingGestures;
+
+extern "C" void BVNConfigurePen(bool enabled, bool gestures) {
+    boxedPen.reset();
+    tabletEnabled = enabled;
+    drawingGestures = enabled && gestures;
+}
 
 #include <atomic>
 #include <mutex>
@@ -287,7 +297,9 @@ static NSString* const kBVNPerformanceFrameTimeKey =
 static NSString* const kBVNPerformanceBatteryKey =
     @"BoxedVN.performance.battery";
 
-@interface BVNGuestOverlayView : UIView
+@interface BVNGuestOverlayView : UIView <UIPencilInteractionDelegate>
+@property(nonatomic) BOOL penDown;
+- (CGPoint)drawingPoint:(UIGestureRecognizer*)gesture;
 
 // Called from the live-view control bar's pointer toggle (extern C below).
 - (void)setPointerMode:(NSInteger)mode;
@@ -1414,7 +1426,31 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
     rightClick.cancelsTouchesInView = NO;
     rightClick.delaysTouchesBegan = NO;
     rightClick.delaysTouchesEnded = NO;
+    rightClick.allowedTouchTypes = @[@(UITouchTypeDirect)];
     [self addGestureRecognizer:rightClick];
+
+    UIPencilInteraction* pencil = [[UIPencilInteraction alloc] init];
+    pencil.delegate = self;
+    [self addInteraction:pencil];
+    UIHoverGestureRecognizer* hover = [[UIHoverGestureRecognizer alloc]
+        initWithTarget:self action:@selector(hoverPen:)];
+    hover.allowedTouchTypes = @[@(UITouchTypePencil)];
+    [self addGestureRecognizer:hover];
+    if (drawingGestures) {
+        UITapGestureRecognizer* redo = [[UITapGestureRecognizer alloc]
+            initWithTarget:self action:@selector(historyTap:)];
+        redo.numberOfTouchesRequired = 3;
+        UIPanGestureRecognizer* pan = [[UIPanGestureRecognizer alloc]
+            initWithTarget:self action:@selector(panCanvas:)];
+        pan.minimumNumberOfTouches = pan.maximumNumberOfTouches = 2;
+        UIPinchGestureRecognizer* pinch = [[UIPinchGestureRecognizer alloc]
+            initWithTarget:self action:@selector(zoomCanvas:)];
+        for (UIGestureRecognizer* g in @[redo, pan, pinch]) {
+            g.allowedTouchTypes = @[@(UITouchTypeDirect)];
+            [self addGestureRecognizer:g];
+        }
+        [rightClick requireGestureRecognizerToFail:redo];
+    }
 
     UIView* scrim = [[UIView alloc] initWithFrame:self.bounds];
     scrim.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.25];
@@ -1819,7 +1855,108 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
     self.guestTouch = nil;
 }
 
+- (void)samplePen:(UITouch*)touch phase:(int)phase {
+    CGFloat width, height;
+    if (![self guestSizeWidth:&width height:&height] || width < 2 || height < 2) return;
+    CGPoint point = [self guestPointForTouch:touch];
+    point.x = MIN(width - 1, MAX(0, point.x));
+    point.y = MIN(height - 1, MAX(0, point.y));
+    CGFloat force = touch.maximumPossibleForce > 0 ? touch.force / touch.maximumPossibleForce : 0;
+    CGFloat angle = [touch azimuthAngleInView:BVNGuestPresentationView() ?: self];
+    BoxedPen p{};
+    p.ms = (uint32_t)(uint64_t)(touch.timestamp * 1000);
+    p.x = (uint32_t)lround(point.x * 65535 / (width - 1));
+    p.y = (uint32_t)lround(point.y * 65535 / (height - 1));
+    p.contact = phase != 2;
+    p.pressure = p.contact ? (uint32_t)lround(MIN(1, MAX(0, force)) * 4095) : 0;
+    p.tool = 1;
+    p.altitude = (int32_t)lround(touch.altitudeAngle * 1800 / M_PI);
+    p.azimuth = (3600 + (int32_t)lround(angle * 1800 / M_PI)) % 3600;
+    uint32_t estimate = (touch.estimatedPropertiesExpectingUpdates & UITouchPropertyForce)
+        ? touch.estimationUpdateIndex.unsignedIntValue : 0;
+    boxedPen.push(p, estimate);
+    // Win32 controls still need the ordinary mouse stream.
+    BVNGuestControlsSendPointer((int)lround(point.x), (int)lround(point.y), phase);
+}
+
+- (void)touchesEstimatedPropertiesUpdated:(NSSet<UITouch*>*)touches {
+    for (UITouch* touch in touches) {
+        if (touch.type != UITouchTypePencil || touch.maximumPossibleForce <= 0 ||
+            (touch.estimatedProperties & UITouchPropertyForce)) continue;
+        CGFloat force = MIN(1, MAX(0, touch.force / touch.maximumPossibleForce));
+        boxedPen.correct(touch.estimationUpdateIndex.unsignedIntValue,
+                         (uint32_t)lround(force * 4095));
+    }
+}
+
+- (BOOL)handlePen:(NSSet<UITouch*>*)touches event:(UIEvent*)event phase:(int)phase {
+    if (!tabletEnabled) return NO;
+    for (UITouch* touch in touches) {
+        if (touch.type != UITouchTypePencil) continue;
+        self.penDown = phase != 2;
+        NSArray<UITouch*>* samples = phase == 0 ? [event coalescedTouchesForTouch:touch] : nil;
+        if (samples.count) {
+            for (UITouch* sample in samples) [self samplePen:sample phase:phase];
+        } else {
+            [self samplePen:touch phase:phase];
+        }
+        return YES;
+    }
+    // In drawing mode fingers belong to gestures, including during a stroke.
+    return drawingGestures && touches.anyObject.type == UITouchTypeDirect;
+}
+
+- (void)pencilInteractionDidTap:(UIPencilInteraction*)interaction {
+    if (tabletEnabled && !self.penDown) BVNGuestControlsTapKeyNamed("E");
+}
+
+- (void)hoverPen:(UIHoverGestureRecognizer*)gesture {
+    if (!tabletEnabled || self.penDown || gesture.state != UIGestureRecognizerStateChanged) return;
+    CGPoint point = [self drawingPoint:gesture];
+    BVNGuestControlsSendPointer((int)point.x, (int)point.y, 0);
+}
+
+- (CGPoint)drawingPoint:(UIGestureRecognizer*)gesture {
+    UIView* view = BVNGuestPresentationView();
+    if (view) return [gesture locationInView:view];
+    CGPoint p = [gesture locationInView:self];
+    float x=0, y=0;
+    BVNGuestControlsMapSoftwarePoint(p.x, p.y, &x, &y);
+    return CGPointMake(x,y);
+}
+
+- (void)panCanvas:(UIPanGestureRecognizer*)gesture {
+    if (!drawingGestures || self.penDown || self.menuOpen) return;
+    CGPoint point = [self drawingPoint:gesture];
+    BOOL began = gesture.state == UIGestureRecognizerStateBegan;
+    BOOL ended = gesture.state == UIGestureRecognizerStateEnded ||
+                 gesture.state == UIGestureRecognizerStateCancelled;
+    uint32_t space = BVNGuestControlsScancodeForName("Space");
+    if (began) BVNGuestControlsSendKey(space, true);
+    BVNGuestControlsSendPointer((int)point.x, (int)point.y, began ? 1 : ended ? 2 : 0);
+    if (ended) BVNGuestControlsSendKey(space, false);
+}
+
+- (void)zoomCanvas:(UIPinchGestureRecognizer*)gesture {
+    if (!drawingGestures || self.penDown || self.menuOpen) return;
+    if (gesture.scale > 1.15 || gesture.scale < 0.87) {
+        BVNGuestControlsTapKeyNamed(gesture.scale > 1 ? "Keypad +" : "Keypad -");
+        gesture.scale = 1;
+    }
+}
+
+- (void)historyTap:(UITapGestureRecognizer*)gesture {
+    if (!drawingGestures || self.penDown || self.menuOpen) return;
+    uint32_t ctrl = BVNGuestControlsScancodeForName("Left Ctrl");
+    uint32_t key = BVNGuestControlsScancodeForName(gesture.numberOfTouchesRequired == 2 ? "Z" : "Y");
+    BVNGuestControlsSendKey(ctrl, true);
+    BVNGuestControlsSendKey(key, true);
+    BVNGuestControlsSendKey(key, false);
+    BVNGuestControlsSendKey(ctrl, false);
+}
+
 - (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+    if ([self handlePen:touches event:event phase:1]) return;
     if (self.guestTouch != nil) {
         // A second finger is for the right-click gesture, not a second cursor.
         return;
@@ -1871,6 +2008,7 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
 }
 
 - (void)touchesMoved:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+    if ([self handlePen:touches event:event phase:0]) return;
     UITouch* touch = [self guestTouchIn:touches];
     if (touch == nil) {
         return;
@@ -1967,6 +2105,7 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
 }
 
 - (void)touchesEnded:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+    if ([self handlePen:touches event:event phase:2]) return;
     UITouch* touch = [self guestTouchIn:touches];
     if (touch == nil) {
         return;
@@ -2010,6 +2149,7 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
 }
 
 - (void)touchesCancelled:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+    if ([self handlePen:touches event:event phase:2]) return;
     UITouch* touch = [self guestTouchIn:touches];
     if (touch == nil) {
         return;
@@ -2668,6 +2808,10 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
 }
 
 - (void)handleTwoFingerTap:(UITapGestureRecognizer*)recognizer {
+    if (drawingGestures) {
+        [self historyTap:recognizer];
+        return;
+    }
     if (self.menuOpen || !self.keyboardPanel.hidden) {
         // The overlay's own UI is up; a two-finger tap there is not aimed at
         // the game.

@@ -211,6 +211,10 @@ if [[ -n "${WINE64_RUNTIME_INPUT}" ]]; then
     ok "Wine64 layers validated; they will be staged as optional app resources"
 fi
 
+if command -v "${MINGW_CC:-i686-w64-mingw32-gcc}" >/dev/null; then
+    "${BOXEDVN_ROOT}/scripts/build-tablet.sh"
+fi
+
 log "Configuring the native build (${CONFIGURATION})"
 cmake -S "${BOXEDVN_ROOT}" -B "${CMAKE_BUILD_DIR}" -G Ninja \
     "${cmake_options[@]}" \
