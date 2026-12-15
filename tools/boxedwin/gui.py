@@ -6,7 +6,10 @@ import sys
 import time
 from PIL import ImageGrab, ImageChops
 
-host, archive, run = map(lambda s: pathlib.Path(s).resolve(), sys.argv[1:])
+host, archive, run = map(lambda s: pathlib.Path(s).resolve(), sys.argv[1:4])
+strokes = int(sys.argv[4]) if len(sys.argv) > 4 else 1
+if not 1 <= strokes <= 100:
+    raise ValueError("expected 1 to 100 strokes")
 apps = run / "apps"
 root = run / "gui-root"
 root.mkdir()
@@ -37,25 +40,35 @@ def until(name, check, limit=40):
     raise TimeoutError(name)
 
 try:
-    before = until("canvas", lambda im: im.crop((200,200,500,400)).getextrema()==((255,255),)*3, 150)
+    until("canvas", lambda im: im.crop((200,200,500,400)).getextrema()==((255,255),)*3, 360)
     action("search","--onlyvisible","--name","BoxedWine")
-    action("mousemove",230,240,"mousedown",1)
-    for i in range(12):
-        action("mousemove",230+20*i,240+10*i)
-        time.sleep(.06)
-    action("mouseup",1)
+    # One distinct cell per drag. Check blue ink in each cell and the guest
+    # stroke count independently, so dropped events cannot pass as a redraw.
+    for i in range(strokes):
+        x, y = 105+55*(i%10), 120+39*(i//10)
+        action("mousemove",x,y,"sleep",.05,"mousedown",1,"sleep",.05,
+               "mousemove",x+13,y+4,"sleep",.05,"mousemove",x+26,y+8,
+               "sleep",.05,"mouseup",1)
     def drawn(im):
-        diff=ImageChops.difference(before,im).crop((200,200,500,400))
-        return sum(diff.getchannel("R").histogram()[150:])>1800
+        for i in range(strokes):
+            x, y = 105+55*(i%10), 120+39*(i//10)
+            cell = im.crop((x,y,x+26,y+9))
+            pixels = cell.get_flattened_data() if hasattr(cell, "get_flattened_data") else cell.getdata()
+            if sum(b > 170 and r < 85 and g < 150 for r,g,b in pixels) < 150:
+                return False
+        return True
     stroke=until("stroke",drawn)
+    time.sleep(.3)
     action("key","s")
     until("dialog",lambda im: sum(ImageChops.difference(stroke,im).convert("L").histogram()[12:])>2500)
     action("key","Return")
     saved=apps/"saved.txt"
-    until("saved",lambda im: saved.exists() and saved.read_text().strip()=="strokes=1")
+    until("saved",lambda im: saved.exists() and saved.read_text().strip()==f"strokes={strokes}")
     action("key","Escape")
-    assert guest.wait(timeout=45)==0
-    assert "Boxedwine shutdown" in (run/"gui.log").read_text(errors="replace")
+    status=guest.wait(timeout=90)
+    if status or "Boxedwine shutdown" not in (run/"gui.log").read_text(errors="replace"):
+        raise RuntimeError(f"incomplete shutdown (exit {status}), see gui.log")
+    print(f"GUI PASS ({strokes} strokes and clean shutdown)")
     print((apps/"bench.txt").read_text())
 finally:
     if guest.poll() is None:
