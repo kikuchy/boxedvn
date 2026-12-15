@@ -17,6 +17,76 @@
  */
 
 #include "boxedwine.h"
+#ifdef BOXEDWINE_INTERPRETER
+#include "../../softmmu/kmemory_soft.h"
+// Copy ordinary RAM a page at a time; special pages use normal accessors.
+template<U32 size>
+static U32 copyMovsRam(CPU* cpu, U32 source, U32 dest, U32 count, bool backward) {
+    const U32 sourceOffset = source & K_PAGE_MASK;
+    const U32 destOffset = dest & K_PAGE_MASK;
+    if (cpu->debugTrapActive) return 0;
+    auto* pages = getMemData(cpu->memory);
+    if (sourceOffset > K_PAGE_SIZE - size || destOffset > K_PAGE_SIZE - size) {
+        return 0;
+    }
+    const MMU& srcPage = pages->mmu[source >> K_PAGE_SHIFT];
+    const MMU& dstPage = pages->mmu[dest >> K_PAGE_SHIFT];
+    if (!srcPage.canReadRam || !dstPage.canWriteRam) {
+        return 0;
+    }
+
+    count = std::min(count, backward
+        ? std::min(sourceOffset / size + 1, destOffset / size + 1)
+        : std::min((K_PAGE_SIZE - sourceOffset) / size, (K_PAGE_SIZE - destOffset) / size));
+    U8* src = ramPageGet((RamPage)srcPage.ramIndex) + sourceOffset;
+    U8* dst = ramPageGet((RamPage)dstPage.ramIndex) + destOffset;
+    const U32 bytes = count * size;
+    U8* lowSrc = backward ? src - (bytes - size) : src;
+    U8* lowDst = backward ? dst - (bytes - size) : dst;
+    const uintptr_t s = (uintptr_t)lowSrc;
+    const uintptr_t d = (uintptr_t)lowDst;
+    if ((s <= d && d - s >= bytes) || (d < s && s - d >= bytes)) {
+        ::memcpy(lowDst, lowSrc, bytes);
+    } else {
+        // Compare host ranges so guest aliases also preserve REP's sequential
+        // overlap behavior. Element-sized memcpy permits unaligned addresses.
+        for (U32 i = 0; i < count; ++i) {
+            U32 value;
+            const S32 offset = backward ? -(S32)(i * size) : (S32)(i * size);
+            ::memcpy(&value, src + offset, size);
+            ::memcpy(dst + offset, &value, size);
+        }
+    }
+    return count;
+}
+
+template<U32 size>
+static void movs32r(CPU* cpu, U32 base) {
+    const U32 dBase = cpu->seg[ES].address;
+    const U32 sBase = cpu->seg[base].address;
+    const bool backward = cpu->getDirection() < 0;
+    const U32 step = backward ? 0u - size : size;
+    while (ECX) {
+        const U32 source = sBase + ESI;
+        const U32 dest = dBase + EDI;
+        U32 count = copyMovsRam<size>(cpu, source, dest, ECX, backward);
+        if (!count) {
+            if (size == 1) cpu->memory->writeb(dest, cpu->memory->readb(source));
+            else if (size == 2) cpu->memory->writew(dest, cpu->memory->readw(source));
+            else cpu->memory->writed(dest, cpu->memory->readd(source));
+            count = 1;
+        } else {
+            const U32 bytes = count * size;
+            cpu->memory->checkDebugTrapOnMemoryWrite(backward ? dest - (bytes - size) : dest, bytes);
+        }
+        // Only committed elements advance the architectural registers.
+        ESI += count * step;
+        EDI += count * step;
+        ECX -= count;
+    }
+}
+
+#endif
 void movsb16(CPU* cpu, U32 base) {
     U32 dBase = cpu->seg[ES].address;
     U32 sBase = cpu->seg[base].address;
@@ -47,6 +117,9 @@ void movsb32(CPU* cpu, U32 base) {
     ESI+=inc;
 }
 void movsb32r(CPU* cpu, U32 base) {
+#ifdef BOXEDWINE_INTERPRETER
+    movs32r<1>(cpu, base);
+#else
     U32 dBase = cpu->seg[ES].address;
     U32 sBase = cpu->seg[base].address;
     S32 inc = cpu->getDirection();
@@ -58,6 +131,7 @@ void movsb32r(CPU* cpu, U32 base) {
         ESI+=inc;
         ECX--;
     }
+#endif
 }
 void movsw16(CPU* cpu, U32 base) {
     U32 dBase = cpu->seg[ES].address;
@@ -89,6 +163,9 @@ void movsw32(CPU* cpu, U32 base) {
     ESI+=inc;
 }
 void movsw32r(CPU* cpu, U32 base) {
+#ifdef BOXEDWINE_INTERPRETER
+    movs32r<2>(cpu, base);
+#else
     U32 dBase = cpu->seg[ES].address;
     U32 sBase = cpu->seg[base].address;
     S32 inc = cpu->getDirection() << 1;
@@ -100,6 +177,7 @@ void movsw32r(CPU* cpu, U32 base) {
         ESI+=inc;
         ECX--;
     }
+#endif
 }
 void movsd16(CPU* cpu, U32 base) {
     U32 dBase = cpu->seg[ES].address;
@@ -131,6 +209,9 @@ void movsd32(CPU* cpu, U32 base) {
     ESI+=inc;
 }
 void movsd32r(CPU* cpu, U32 base) {
+#ifdef BOXEDWINE_INTERPRETER
+    movs32r<4>(cpu, base);
+#else
     U32 dBase = cpu->seg[ES].address;
     U32 sBase = cpu->seg[base].address;
     S32 inc = cpu->getDirection() << 2;
@@ -142,6 +223,7 @@ void movsd32r(CPU* cpu, U32 base) {
         ESI+=inc;
         ECX--;
     }
+#endif
 }
 void cmpsb16(CPU* cpu, U32 rep_zero, U32 base) {
     U32 dBase = cpu->seg[ES].address;
