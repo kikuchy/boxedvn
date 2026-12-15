@@ -39,6 +39,10 @@ void writeSource();
 #endif
 
 int boxedmain(int argc, const char **argv) {
+#if defined(BOXEDWINE_INTERPRETER) && defined(__linux__)
+    extern void setInterpreterNetworkFromHost();
+    setInterpreterNetworkFromHost();
+#endif
     StartUpArgs startupArgs;                  
 
     klog("Starting ...");
