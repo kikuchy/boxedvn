@@ -3870,10 +3870,14 @@ public:
         fetchImm(data, op);
         if (op->imm==0x80)
             op->inst = Int80;
-        else if (op->imm==0x99)
-            op->inst = Int99;
-        else if (op->imm == 0x9a)
-            op->inst = Int9A;
+        else if (op->imm == 0x99 || op->imm == 0x9a) {
+            op->inst = op->imm == 0x99 ? Int99 : Int9A;
+#ifdef BOXEDWINE_INTERPRETER
+            // Boxedwine 26R2 Wine filesystem v64 embeds the callback ID
+            // after the interrupt. The following RET is a separate op.
+            op->imm = data->fetch32();
+#endif
+        }
         else if (op->imm == 0x9b)
             op->inst = Int9B;
 #ifdef __TEST

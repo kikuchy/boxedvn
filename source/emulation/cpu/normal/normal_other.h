@@ -203,15 +203,21 @@ void OPCALL normal_int80(CPU* cpu, DecodedOp* op) {
 }
 void OPCALL normal_int99(CPU* cpu, DecodedOp* op) {
     START_OP(cpu, op);
-    U32 index = cpu->peek32(0);
-    callOpenGL(cpu, index);
+#ifdef BOXEDWINE_INTERPRETER
+    callOpenGL(cpu, op->imm);
+#else
+    callOpenGL(cpu, cpu->peek32(0));
+#endif
     NEXT();
 }
 void OPCALL normal_int9A(CPU* cpu, DecodedOp* op) {
     START_OP(cpu, op);
 #ifdef BOXEDWINE_VULKAN
-    U32 index = cpu->peek32(0);
-    callVulkan(cpu, index);
+#ifdef BOXEDWINE_INTERPRETER
+    callVulkan(cpu, op->imm);
+#else
+    callVulkan(cpu, cpu->peek32(0));
+#endif
 #endif
     NEXT();
 }
