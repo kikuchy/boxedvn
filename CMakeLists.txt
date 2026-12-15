@@ -453,6 +453,13 @@ endif()
 
 option(BOXEDWIN_TEST_INPUT "Inject a known pen trace into a Linux test host" OFF)
 if(BOXEDWIN_TEST_INPUT AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    set_property(SOURCE source/kernel/syscall.cpp platform/sdl/knativeinputSDL.cpp APPEND PROPERTY
+    set_property(SOURCE source/kernel/syscall.cpp platform/sdl/knativeinputSDL.cpp
+        source/kernel/kprocess.cpp source/sdl/startupArgs.cpp source/sdl/main.cpp
+        APPEND PROPERTY
         COMPILE_DEFINITIONS BOXEDWIN_TEST_INPUT)
+    if(BOXEDVN_BUILD_TESTS AND CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|i.86)$")
+        add_test(NAME boxedwin_guest_exit
+            COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tools/boxedwin/test-exit.sh" "$<TARGET_FILE:boxedwin>")
+        set_tests_properties(boxedwin_guest_exit PROPERTIES TIMEOUT 30)
+    endif()
 endif()

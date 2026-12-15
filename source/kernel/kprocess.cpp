@@ -16,6 +16,9 @@
  *  Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  */
 
+#ifdef BOXEDWIN_TEST_INPUT
+#include "../../tools/boxedwin/guestexit.h"
+#endif
 #include "boxedwine.h"
 
 #if defined(__APPLE__)
@@ -3394,6 +3397,9 @@ U32 KProcess::exitgroup(KThread* thread, U32 code) {
     }
     this->cleanupProcess(); // release RAM, sockets, etc now.  No reason to wait to do that until waitpid is called
     this->exitCode = code;
+#ifdef BOXEDWIN_TEST_INPUT
+    boxedwin_test::recordExit(id, code);
+#endif
 
     {
         BOXEDWINE_CRITICAL_SECTION_WITH_CONDITION(this->exitOrExecCond);
