@@ -17,6 +17,10 @@
  */
 
 #include "boxedwine.h"
+#include "boxedpen.h"
+#ifdef BOXEDWIN_TEST_INPUT
+#include "../../tools/boxedwin/patterns.h"
+#endif
 
 #include "kinotify.h"
 
@@ -2754,7 +2758,24 @@ void ksyscall(CPU* cpu, U32 eipCount) {
             return;
         }
     }
-    if (EAX>439) {
+    if (EAX == BOXED_PEN_READ) {
+        const U32 dest = ARG1;
+        BOXEDWINE_CRITICAL_SECTION_WITH_MUTEX(cpu->memory->mutex);
+        if (ARG2 != sizeof(BoxedPen) || dest > UINT32_MAX - sizeof(BoxedPen) ||
+            !cpu->memory->canWrite(dest, sizeof(BoxedPen))) {
+            result = -K_EFAULT;
+        } else {
+#ifdef BOXEDWIN_TEST_INPUT
+            static const bool seeded = [] {
+                for (unsigned i = 0; i < 512; ++i) boxedPen.push(pattern(i));
+                return true;
+            }();
+#endif
+            BoxedPen p;
+            result = boxedPen.pop(p);
+            if (result) cpu->memory->memcpy(dest, &p, sizeof(p));
+        }
+    } else if (EAX>439) {
         result = -K_ENOSYS;
         kdebug("no syscall for %d", EAX);
     } else if (!syscallFunc[EAX]) {
