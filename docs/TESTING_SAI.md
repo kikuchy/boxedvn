@@ -49,13 +49,33 @@ controls, distinguish successful operation from a later failure on close.
 
 ## On an iPad
 
-1. On a Mac with Xcode and MinGW, build a slim interpreter-only package:
-   `scripts/build-ios.sh --no-bundled-rootfs --require-tablet`.
-   Do not add `--enable-fex64`. The tablet requirement makes the build
-   fail if the new IA-32 WinTab driver cannot be built or copied into the app.
-2. Build and sign the app normally. For sideloading, use
-   `scripts/package-ipa.sh --app build/ios-Release/DerivedData/Build/Products/Release-iphoneos/BoxedVN.app`
-   and sign/install the result with your normal workflow.
+1. On a Mac, check that the full Xcode iPhoneOS SDK, CMake, Ninja and an
+   IA-32 MinGW compiler are available. The default compiler is
+   `i686-w64-mingw32-gcc` (Homebrew formula: `mingw-w64`). Set `MINGW_CC`
+   if your compiler is in a different location.
+
+   Run the optional setup check from the checkout:
+
+   ```sh
+   scripts/bootstrap-macos.sh
+   scripts/build-ios.sh --no-bundled-rootfs --require-tablet --preflight
+   ```
+
+   This prepares pinned dependencies and WinTab, checks the generated
+   Xcode Resources phase, and configures CMake. It does not compile or link
+   the BoxedVN app, sign it, or produce an IPA.
+
+2. When you are ready to build and install, rerun without `--preflight`:
+
+   ```sh
+   scripts/build-ios.sh --no-bundled-rootfs --require-tablet
+   scripts/package-ipa.sh \
+     --app build/ios-Release/DerivedData/Build/Products/Release-iphoneos/BoxedVN.app
+   ```
+
+   Sign and install the unsigned IPA using your normal workflow. Do not add
+   `--enable-fex64`. This interpreter path does not require a JIT enabler or
+   debugger. A passed preflight is not a link, installation, or device test.
 3. Import the Wine 11.0 IA-32 root filesystem ZIP in BoxedVN Settings.
    Import the extracted SAI folder as a separate app and select `sai2.exe`.
    Apply **SAI drawing settings**, leave network/shared files off, and choose

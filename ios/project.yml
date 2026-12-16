@@ -19,6 +19,8 @@ include:
     enable: ${BVN_INCLUDE_WINE64}
   - path: resources-dxvk.yml
     enable: ${BVN_INCLUDE_DXVK}
+  - path: resources-tablet.yml
+    enable: ${BVN_INCLUDE_TABLET}
 
 options:
   bundleIdPrefix: org.boxedwine
@@ -57,11 +59,6 @@ targets:
     platform: iOS
     sources:
       - path: app/Sources
-      - path: ../build/tablet
-        type: group
-        optional: true
-        includes: [wintab32.dll]
-        buildPhase: resources
       - path: app/Resources
         optional: true
         buildPhase: resources
