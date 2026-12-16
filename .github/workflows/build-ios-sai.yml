@@ -22,7 +22,8 @@ permissions:
 
 concurrency:
   group: ios-sai-${{ github.ref }}
-  cancel-in-progress: true
+  # Keep an already-running test package while newer changes queue behind it.
+  cancel-in-progress: false
 
 jobs:
   build:
