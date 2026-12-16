@@ -3435,9 +3435,12 @@ extern "C" void BVNGuestOverlayApplyPendingState(void) {
     }
 }
 
-extern "C" uint64_t mythic_get_present_count(void) __attribute__((weak));
+#if defined(BOXEDWINE_DXMT_NATIVE)
+extern "C" uint64_t mythic_get_present_count(void) __attribute__((weak_import));
+#endif
 
 extern "C" uint64_t BVNGuestPresentedFrameCount(void) {
+#if defined(BOXEDWINE_DXMT_NATIVE)
     // DXMT's counter counts every guest present, including frames its
     // mailbox mode drops; that is the rate the readout should show.
     if (mythic_get_present_count != nullptr) {
@@ -3446,6 +3449,7 @@ extern "C" uint64_t BVNGuestPresentedFrameCount(void) {
             return guestPresents;
         }
     }
+#endif
     return gPerformancePresentedFrames.load(std::memory_order_relaxed);
 }
 
