@@ -45,31 +45,51 @@ if [[ $skip_dependencies -eq 0 ]]; then
 fi
 sdl="${BOXEDVN_THIRD_PARTY}/prefix/ios-simulator"
 molten_root="${BOXEDVN_THIRD_PARTY}/src/MoltenVK-ios-${BOXEDVN_MOLTENVK_VERSION}"
-xcframework="$molten_root/MoltenVK/static/MoltenVK.xcframework"
 xcodegen="${BOXEDVN_THIRD_PARTY}/xcodegen-${BOXEDVN_XCODEGEN_VERSION}/bin/xcodegen"
 require_file "$sdl/lib/libSDL2.a" "Run again without --skip-dependencies."
-require_file "$xcframework/Info.plist" "Run again without --skip-dependencies."
 [[ -x "$xcodegen" ]] || die "Pinned XcodeGen not found; run again without --skip-dependencies."
 
-# arm64 alone is not enough: select Apple's Simulator platform variant first.
-molten_sim="$(python3 - "$xcframework" <<'PY'
+# The iPhoneOS archive is intentionally device-only. The upstream "all"
+# release is built with iossim as well; download it once and extract only the
+# static iOS Simulator archive, not the other platforms or dynamic libraries.
+molten_all="${BOXEDVN_THIRD_PARTY}/downloads/MoltenVK-all-${BOXEDVN_MOLTENVK_VERSION}.tar"
+if [[ $skip_dependencies -eq 0 ]]; then
+    download_pinned "$BOXEDVN_MOLTENVK_ALL_URL" "$molten_all" "$BOXEDVN_MOLTENVK_ALL_SHA256"
+else
+    require_file "$molten_all" "Run again without --skip-dependencies."
+    verify_sha256 "$molten_all" "$BOXEDVN_MOLTENVK_ALL_SHA256"
+fi
+molten_sim="$out/libMoltenVK-simulator.a"
+python3 - "$molten_all" "$molten_sim" <<'PYTHON'
 import pathlib
 import plistlib
+import shutil
 import sys
+import tarfile
 
-root = pathlib.Path(sys.argv[1])
-with (root / "Info.plist").open("rb") as stream:
-    entries = plistlib.load(stream)["AvailableLibraries"]
-for entry in entries:
-    if (entry["SupportedPlatform"] == "ios"
-            and entry.get("SupportedPlatformVariant") == "simulator"
-            and "arm64" in entry["SupportedArchitectures"]):
-        print(root / entry["LibraryIdentifier"] / entry["LibraryPath"])
-        break
-else:
-    sys.exit("MoltenVK's pinned XCFramework has no iOS Simulator arm64 slice.")
-PY
-)"
+archive, destination = sys.argv[1:]
+suffix = ("static", "MoltenVK.xcframework", "Info.plist")
+with tarfile.open(archive, "r:") as package:
+    members = {pathlib.PurePosixPath(m.name): m for m in package if m.isfile()}
+    for path, manifest in members.items():
+        if path.parts[-3:] != suffix:
+            continue
+        with package.extractfile(manifest) as stream:
+            entries = plistlib.load(stream)["AvailableLibraries"]
+        for entry in entries:
+            if (entry["SupportedPlatform"] == "ios"
+                    and entry.get("SupportedPlatformVariant") == "simulator"
+                    and "arm64" in entry["SupportedArchitectures"]):
+                library = path.parent / entry["LibraryIdentifier"] / entry["LibraryPath"]
+                member = members.get(library)
+                if member is None:
+                    sys.exit(f"Simulator MoltenVK library is missing from the release: {library}")
+                with package.extractfile(member) as source, open(destination, "wb") as output:
+                    shutil.copyfileobj(source, output)
+                print(f"Selected MoltenVK iOS Simulator archive: {library}")
+                sys.exit(0)
+sys.exit("The pinned all-platform MoltenVK archive has no static iOS Simulator arm64 library.")
+PYTHON
 require_file "$molten_sim"
 # libtool would otherwise also merge any Intel objects in the universal archive.
 molten_thin="$out/libMoltenVK-arm64.a"
@@ -85,8 +105,9 @@ cmake -S "$BOXEDVN_ROOT" -B "$out/cmake" -G Ninja \
     -DBOXEDVN_ENABLE_FEX64=OFF -DBOXEDVN_ENABLE_GUEST_X64=OFF \
     -DBOXEDVN_BUILD_TESTS=OFF -DBOXEDVN_BUILD_RUNTIME=ON \
     -DBOXEDVN_SDL2_ROOT="$sdl" -DBOXEDVN_MOLTENVK_ROOT="$molten_root" \
-    -DBOXEDVN_MOLTENVK_SIMULATOR_LIBRARY="$molten_thin"
-cmake --build "$out/cmake" --target boxedvn_merged --parallel "$(sysctl -n hw.ncpu)"
+    -DBOXEDVN_MOLTENVK_SIMULATOR_LIBRARY="$molten_thin" 2>&1 | tee "$out/cmake-configure.log"
+cmake --build "$out/cmake" --target boxedvn_merged --parallel "$(sysctl -n hw.ncpu)" \
+    2>&1 | tee "$out/cmake-build.log"
 require_file "$out/cmake/libboxedvn.a"
 
 # Stage only the frontend inputs. Never overwrite ios/BoxedVN.xcodeproj or

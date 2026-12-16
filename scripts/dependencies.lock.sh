@@ -32,6 +32,9 @@ BOXEDVN_XCODEGEN_SHA256="4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368be
 BOXEDVN_MOLTENVK_VERSION="1.4.2"
 BOXEDVN_MOLTENVK_URL="https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-ios.tar"
 BOXEDVN_MOLTENVK_SHA256="b5d947b1660e6e9fed40b9cd2387e160aaab9e80b775c0cef7e14059405178c1"
+# The iOS-only release archive does not include the iOS Simulator build.
+BOXEDVN_MOLTENVK_ALL_URL="https://github.com/KhronosGroup/MoltenVK/releases/download/v${BOXEDVN_MOLTENVK_VERSION}/MoltenVK-all.tar"
+BOXEDVN_MOLTENVK_ALL_SHA256="562a15a29bc358446a56a4091c5f7e08f604184187c1d34f712148b61ef17276"
 
 # --- Boxedwine root filesystems ---------------------------------------------
 # Boxedwine runs a real 32-bit Wine inside an emulated Linux and needs a root
