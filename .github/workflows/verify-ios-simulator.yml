@@ -1,0 +1,26 @@
+name: Verify iOS Simulator build
+
+on:
+  push:
+    branches: [verify/ios-simulator]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'kikuchy/boxedvn'
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify tools
+        run: |
+          xcodebuild -version
+          command -v cmake || brew install cmake
+          command -v ninja || brew install ninja
+      - name: Build unsigned Simulator app
+        run: bash scripts/build-ios-simulator.sh
