@@ -34,6 +34,19 @@ canvases. `pressure` compares the rendered width of two light and two firm
 strokes; `grid` checks 100 separate canvas cells. Both require process exit.
 A failed or intermittent SAI run cannot be replaced by a passing fixture run.
 
+### Reading the results
+
+Keep the tests separate. The PE32 fixture checks whether our queue, UI
+and WinTab bridge behave as expected. The SAI tests require measurable
+pixels in the official app and validate the Wine guest status separately
+from host shutdown. A successful pressure run does not establish that
+every stroke was reliably rendered or that the iPad build works.
+
+When following up on a dropped stroke, retain the failed image and
+`sai.log` for that run. Do not redraw missed cells and count the repaired
+grid as a continuous 100-stroke pass. When verifying the app's other
+controls, distinguish successful operation from a later failure on close.
+
 ## On an iPad
 
 1. On a Mac with Xcode and MinGW, build a slim interpreter-only package:
