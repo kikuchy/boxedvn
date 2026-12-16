@@ -15,7 +15,10 @@ static BOOL inHook, draining;
 static const WCHAR TIMER_CLASS[]=L"BoxedWinWinTabTimer";
 static BOOL active;
 static unsigned first, count, capacity=128;
-static BoxedPen queue[LIMIT];
+static BoxedPen queue[LIMIT], pending;
+static BOOL hasPending, publishedContact;
+
+typedef enum { IDLE, POINTER_HOVER, POINTER_DOWN, POINTER_HELD, POINTER_UP } DrainMode;
 
 static ContextW defaults(void) {
     ContextW c = {L"BoxedWin Pen", {0}};
@@ -99,25 +102,45 @@ static void notify(UINT offset, UINT value) {
 }
 
 // Both paths read only on the context owner's UI thread.
-static void drain(void) {
+static void drain(DrainMode mode) {
     if (!timer || draining) return;
     draining=TRUE;
     for (int n=0;n<64;n++) {
         BoxedPen p;
-        int result;
-        __asm__ volatile("int $0x80" : "=a"(result) :
-                         "a"(BOXED_PEN_READ),"b"(&p),"c"(sizeof(p)) : "memory","cc");
-        if (result!=1) break;
+        if (hasPending) {
+            p=pending;
+        } else {
+            int result;
+            __asm__ volatile("int $0x80" : "=a"(result) :
+                             "a"(BOXED_PEN_READ),"b"(&p),"c"(sizeof(p)) : "memory","cc");
+            if (result!=1) break;
+        }
+        hasPending=FALSE;
         if (!active) continue;
+        // When the owner has fallen behind, a hover (or an old move/up)
+        // must not post a complete future stroke ahead of native mouse-down.
+        // Do not compare MSG.time with the host's tablet clock (different epoch).
+        if (p.contact && !publishedContact && mode!=IDLE && mode!=POINTER_DOWN) {
+            pending=p;
+            hasPending=TRUE;
+            break;
+        }
         if (count==capacity) {first=(first+1)%LIMIT; count--;}
         queue[(first+count++)%LIMIT]=p;
         notify(0,p.serial);
+        const BOOL wasContact=publishedContact;
+        publishedContact=p.contact!=0;
+        // Start one contact at mouse-down. Give the owner a chance to
+        // dispatch that edge before posting the rest of the stroke.
+        if ((mode==POINTER_DOWN && publishedContact) ||
+            (mode!=IDLE && wasContact && !publishedContact))
+            break;
     }
     draining=FALSE;
 }
 static LRESULT CALLBACK timerProc(HWND w,UINT msg,WPARAM key,LPARAM data) {
     if (msg==WM_TIMER && w==timerWindow && key==timer) {
-        drain();
+        drain(IDLE);
         return 0;
     }
     return DefWindowProcW(w,msg,key,data);
@@ -129,8 +152,12 @@ static LRESULT CALLBACK onInput(int action,WPARAM mode,LPARAM data) {
     const MSG *m=(const MSG*)data;
     if (active && (m->message==WM_MOUSEMOVE || m->message==WM_LBUTTONDOWN ||
                    m->message==WM_LBUTTONUP || m->message==WM_LBUTTONDBLCLK) &&
-        (m->hwnd==target || IsChild(target,m->hwnd)))
-        drain();
+        (m->hwnd==target || IsChild(target,m->hwnd))) {
+        const DrainMode mode=m->message==WM_LBUTTONDOWN || m->message==WM_LBUTTONDBLCLK
+            ? POINTER_DOWN : m->message==WM_LBUTTONUP ? POINTER_UP
+            : m->wParam&MK_LBUTTON ? POINTER_HELD : POINTER_HOVER;
+        drain(mode);
+    }
     const LRESULT result=CallNextHookEx(NULL,action,mode,data);
     inHook=FALSE;
     return result;
@@ -154,6 +181,7 @@ API HANDLE WINAPI WTOpenW(HWND w,const ContextW *c,BOOL enable) {
         return NULL;
     }
     ctx=*c; target=w; active=enable; first=count=0;
+    hasPending=publishedContact=FALSE;
     // Unlike this hook, WM_TIMER may be deferred behind ordinary painting/input.
     // Never consume or rewrite the application's input. The timer still handles idle queues.
     inputHook=SetWindowsHookExW(WH_GETMESSAGE,onInput,NULL,owner);
@@ -176,11 +204,12 @@ API BOOL WINAPI WTClose(HANDLE h) {
     timerWindow=NULL;
     UnregisterClassW(TIMER_CLASS,module);
     count=0; target=NULL;
+    hasPending=publishedContact=FALSE;
     return TRUE;
 }
 API BOOL WINAPI WTEnable(HANDLE h,BOOL b) {
     if (!valid(h)) return FALSE;
-    active=b; if(!b) count=0;
+    active=b; if(!b) { count=0; hasPending=publishedContact=FALSE; }
     return TRUE;
 }
 API BOOL WINAPI WTOverlap(HANDLE h,BOOL top) {

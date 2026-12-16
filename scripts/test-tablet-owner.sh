@@ -21,3 +21,7 @@ grep -q '^PASS' "$run/apps/pen.csv"
 grep -Fx 'BOXEDWIN_GUEST_EXIT status=0' "$run/probe.log"
 grep -Fx 'Boxedwine shutdown' "$run/probe.log"
 timeout -k 5 210 "$python" -B tools/boxedwin/tablet_owner.py "$host" "$archive" "$run" lifetime
+# Keep the normal-window evidence separate from the queued-stroke case.
+mv "$run/apps/owner.log" "$run/apps/owner-lifetime.log"
+mv "$run/host.log" "$run/host-lifetime.log"
+timeout -k 5 210 "$python" -B tools/boxedwin/tablet_owner.py "$host" "$archive" "$run" backlog

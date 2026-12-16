@@ -6,12 +6,13 @@ import sys
 import time
 
 from sdl_driver import Driver
-from tablet_owner_metrics import audit
+from tablet_owner_metrics import audit, audit_backlog
 
 
 def main():
     host, wine, run = map(Path,sys.argv[1:4])
-    lifetime = len(sys.argv) > 4 and sys.argv[4] == "lifetime"
+    mode = sys.argv[4] if len(sys.argv) > 4 else ""
+    lifetime = mode == "lifetime"
     driver = Driver(run / "control")
     log = run / "apps" / "owner.log"
     argv=[host, "-zip", wine, "-root", run/"root", "-mount_drive", run/"apps", "d",
@@ -45,6 +46,33 @@ def main():
                 driver.up(259,y)
 
             witness("ready",timeout=90)
+            if mode == "backlog":
+                driver.move(150,150)
+                driver.keydown("w")
+                witness("pause-enter")
+                driver.keyup("w")
+                driver.key("F6")
+                driver.move(180,170)
+                driver.down(181,170)
+                time.sleep(.05)
+                for x in range(184,257,4):
+                    driver.move(x,170)
+                    time.sleep(.01)
+                driver.up(259,170)
+                driver.move(265,170)
+                driver.key("F8")
+                # Do not pace on any mouse acknowledgement during the pause:
+                # the entire gesture must be pending before the UI resumes.
+                witness("pause-return")
+                witness("release")
+                witness("idle-mouse-up")
+                driver.key("Escape")
+                witness("closed")
+                status=proc.wait(timeout=30)
+                if status != 0:
+                    raise RuntimeError(f"unexpected host exit {status}")
+                return audit_backlog(run)
+
             driver.move(150,130)
             driver.key("b")
             witness("paint-ready")

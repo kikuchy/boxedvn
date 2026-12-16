@@ -46,6 +46,12 @@ and a retained timer message does not invoke the library after close and unload.
 The test checks WinTab and native mouse delivery separately; it does not
 assert that SAI drew the stroke.
 
+The tablet-owner test also queues a full stroke while its UI thread is
+paused. Windows may coalesce the held moves. The test requires the canvas
+to receive the press before the WinTab release and verifies all pressure
+samples and the final hover in order. This checks input ordering after a
+stall, not the cause of a pause in any particular application.
+
 ### Reproduce input losses without waiting between strokes
 
 The two burst modes send the same timed gestures as `grid`, but never wait

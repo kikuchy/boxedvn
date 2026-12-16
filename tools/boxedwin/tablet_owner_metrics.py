@@ -56,3 +56,39 @@ def audit(run, lifetime):
     print(f"RED: same x coordinates {expected} in both strokes; busy paint {up1['paints']}; "
           "no light samples before native up, all 20 + release after stopping paint; exit 0.")
     return 1
+
+
+def audit_backlog(run):
+    records = []
+    for line in (run/"apps"/"owner.log").read_text().splitlines():
+        name, *fields = line.split()
+        values = dict((k, int(v)) for k, v in (field.split("=") for field in fields))
+        assert values["errors"] == 0, line
+        records.append((name, values))
+    status = (run/"host.log").read_text(errors="replace").splitlines()
+    assert "BOXEDWIN_GUEST_EXIT status=0" in status and "Boxedwine shutdown" in status
+    assert not any("win32u.so+0x803" in row for row in status)
+
+    def once(name):
+        (event,) = [(i, v) for i, (key, v) in enumerate(records) if name == key]
+        return event
+
+    entered, _ = once("pause-enter")
+    resumed, pause = once("pause-return")
+    down, at_down = once("mouse-down")
+    release, at_release = once("release")
+    up, at_up = once("idle-mouse-up")
+    closed, end = once("closed")
+    assert entered < resumed < down < up < closed
+    assert pause["down"] == pause["contacts"] == 0
+    # If motion was not coalesced, the host did not actually stall while
+    # the gesture was being sent. Do not mistake that run for a pass.
+    assert 1 <= at_up["moves"] < 20, at_up
+    assert at_release["contacts"] == 20 and at_release["seq"] == 22
+    assert end["down"] == end["up"] == end["releases"] == 1
+    assert end["contacts"] == 20 and end["seq"] == 23
+    assert at_down["releases"] == 0 and down < release, (
+        "The full WinTab stroke overtook the queued mouse-down", records)
+    print(f"PASS: native down precedes pen release after a UI pause; "
+          f"20 pressure samples, {at_up['moves']} coalesced move(s), exit 0.")
+    return 0

@@ -104,6 +104,11 @@ static LRESULT CALLBACK windowProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         break;
     case WM_KEYDOWN:
         switch (wp) {
+        case 'W':
+            report("pause-enter");
+            Sleep(1000);
+            report("pause-return");
+            break;
         case 'B':
             busy=TRUE;
             InvalidateRect(w,&repaint,FALSE);
