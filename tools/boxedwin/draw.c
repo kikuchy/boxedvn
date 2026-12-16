@@ -1,12 +1,56 @@
 // PE32 GDI smoke test. The host drives this window via real SDL input.
-#include <windows.h>
+#include "tablet.h"
 #include <windowsx.h>
 #include <stdio.h>
 #include <emmintrin.h>
 
 static HDC canvas;
 static DWORD slot;
-static int strokes;
+static int strokes, penStrokes;
+static HANDLE tablet;
+static BOOL touching;
+static UINT packetMessage;
+
+UINT WINAPI WTInfoW(UINT,UINT,void*);
+HANDLE WINAPI WTOpenW(HWND,const ContextW*,BOOL);
+BOOL WINAPI WTClose(HANDLE);
+BOOL WINAPI WTPacket(HANDLE,UINT,void*);
+
+static BOOL startTablet(HWND w) {
+    ContextW c;
+    if (WTInfoW(3,0,&c)!=sizeof(c)) return FALSE;
+    // Request only buttons, X, Y and normal pressure, in WinTab field order.
+    c.s.data=c.s.move=0x5c0;
+    packetMessage=c.s.base;
+    tablet=WTOpenW(w,&c,TRUE);
+    return tablet!=NULL;
+}
+
+static BOOL drawPacket(HWND w, UINT serial) {
+    struct { DWORD buttons, x, y, pressure; } p;
+    if (!WTPacket(tablet,serial,&p) || p.x>65535 || p.y>65535 || p.pressure>4095) return FALSE;
+    if (!(p.buttons & 1)) {
+        if (touching) ++penStrokes;
+        touching=FALSE;
+        return TRUE;
+    }
+    // Default WinTab coordinates have a lower-left origin, not SDL's top left.
+    POINT pt={ (p.x*(GetSystemMetrics(SM_CXSCREEN)-1)+32767)/65535,
+               ((65535-p.y)*(GetSystemMetrics(SM_CYSCREEN)-1)+32767)/65535 };
+    if (!ScreenToClient(w,&pt)) return FALSE;
+    if (!touching) {
+        touching=TRUE;
+        return MoveToEx(canvas,pt.x,pt.y,NULL);
+    }
+    HPEN pen=CreatePen(PS_SOLID,1+17*p.pressure/4095,RGB(19,92,219));
+    if (!pen) return FALSE;
+    HGDIOBJ prev=SelectObject(canvas,pen);
+    BOOL ok=prev && LineTo(canvas,pt.x,pt.y);
+    if (prev) SelectObject(canvas,prev);
+    DeleteObject(pen);
+    InvalidateRect(w,NULL,FALSE);
+    return ok;
+}
 static unsigned int pixels[1024*1024], copy[1024*1024];
 static volatile unsigned checksum;
 
@@ -88,6 +132,10 @@ static void benchmark(FILE *out) {
 }
 
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM key,LPARAM xy) {
+    if (tablet && m==packetMessage) {
+        if (!drawPacket(w,(UINT)key)) PostQuitMessage(6);
+        return 0;
+    }
     switch(m) {
     case WM_PAINT: {
         PAINTSTRUCT ps;
@@ -97,25 +145,31 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM key,LPARAM xy) {
         return 0;
     }
     case WM_LBUTTONDOWN:
+        if (tablet) return 0; // synthetic mouse duplicates may not paint
         SetCapture(w);
         MoveToEx(canvas,GET_X_LPARAM(xy),GET_Y_LPARAM(xy),NULL);
         return 0;
     case WM_MOUSEMOVE:
     case WM_LBUTTONUP:
-        if(GetCapture()==w) {
+        if(!tablet && GetCapture()==w) {
             LineTo(canvas,GET_X_LPARAM(xy),GET_Y_LPARAM(xy));
             InvalidateRect(w,NULL,FALSE);
             if(m==WM_LBUTTONUP) {ReleaseCapture();strokes++;}
         }
         return 0;
     case WM_KEYDOWN:
-        if(key=='S' && strokes && MessageBoxW(w,L"Save test results?",L"BoxedWin",MB_OKCANCEL)==IDOK) {
+        if(key=='T' && strokes && !tablet) {
+            if (!startTablet(w)) {PostQuitMessage(5); return 0;}
+            PatBlt(canvas,0,0,640,480,WHITENESS);
+            InvalidateRect(w,NULL,FALSE);
+        }
+        if(key=='S' && strokes && penStrokes && !touching && MessageBoxW(w,L"Save test results?",L"BoxedWin",MB_OKCANCEL)==IDOK) {
             FILE *f=fopen("D:\\saved.txt","w");
-            if(f){fprintf(f,"strokes=%d\n",strokes);fclose(f);}
+            if(f){fprintf(f,"mouse=%d pen=%d\n",strokes,penStrokes);fclose(f);}
         }
         if(key==VK_ESCAPE) DestroyWindow(w);
         return 0;
-    case WM_DESTROY: PostQuitMessage(0);return 0;
+    case WM_DESTROY: PostQuitMessage(!tablet || !WTClose(tablet) ? 7 : 0);return 0;
     }
     return DefWindowProcW(w,m,key,xy);
 }
@@ -142,6 +196,7 @@ int main(void) {
     if(!w) return 4;
     ShowWindow(w,SW_SHOW);
     MSG msg;
-    while(GetMessageW(&msg,NULL,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
-    return 0;
+    BOOL result;
+    while((result=GetMessageW(&msg,NULL,0,0))>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
+    return result<0 ? 8 : (int)msg.wParam;
 }
