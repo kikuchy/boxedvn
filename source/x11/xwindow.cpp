@@ -1308,30 +1308,31 @@ U32 XWindow::WM_TRANSIENT_FOR() {
 XWindowPtr XWindow::getWindowFromPoint(S32 screenX, S32 screenY) {
 	XWindowPtr result;
 
+	// Keep the same stacking as drawing, including pop-ups visited through a
+	// logical WM_TRANSIENT_FOR owner. That owner is not their X11 parent and
+	// does not grant them input outside their own bounds.
 	iterateMappedChildrenFrontToBack([screenX, screenY, &result](const XWindowPtr& child) {
-		if (!child->isMapped) {
-			return true;
-		}
-		S32 x = screenX;
-		S32 y = screenY;
+		result = child->getWindowFromPoint(screenX, screenY);
+		return !result;
+	}, true);
 
-		child->parent->screenToWindow(x, y);
-		
-		bool inChild = x >= child->left && x < child->left + (S32)child->width() && y >= child->top && y < child->top + (S32)child->height();
-		XWindowPtr found = child->getWindowFromPoint(screenX, screenY);
-		if (found && (inChild || found->isTransient())) {
-			result = found;
-			return false;
-		}
-		if ((inChild || child->isTransient())) {
-			result = child;
-			return false;
-		}
-
-		return true;
-		}, true);
 	if (result) {
 		return result;
+	}
+
+	// Check the actual X11 parent chain: ordinary children are clipped by
+	// their parent, but a root-parented dialog can extend beyond its owner.
+	// Keep the root fallback expected by XQueryPointer and the server cursor.
+	if (parent) {
+		screenToWindow(screenX, screenY);
+		for (XWindow* window = this; window; window = window->parent.get()) {
+			if (!window->isMapped || screenX < 0 || screenY < 0 ||
+			    (U32)screenX >= window->width() || (U32)screenY >= window->height()) {
+				return nullptr;
+			}
+			screenX += window->left;
+			screenY += window->top;
+		}
 	}
 	return shared_from_this();
 }

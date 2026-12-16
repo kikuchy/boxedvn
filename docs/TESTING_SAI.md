@@ -134,3 +134,18 @@ missed drawing, or a drawing from a successfully read WinTab packet.
 Record the BoxedVN revision and iPad/iPadOS/Pencil model with the results.
 Keep Linux synthetic pressure, real SAI rendering under Linux, and physical
 Pencil input on iPad as separate acceptance results.
+
+### Native X11 mouse hit-test regression (no Wine)
+
+On Linux with a `BOXEDWIN_TEST_INPUT=ON` interpreter build, a 32-bit-capable
+C compiler and Python/Pillow, run:
+
+```sh
+python3 -B tools/boxedwin/x11_hit.py build/boxedwin
+```
+
+The test drives the real SDL→X11 guest input route. It checks that a mapped
+popup gets clicks within its own rectangle, including the area outside its
+logical owner, but doesn't catch outside clicks unless it explicitly grabs the
+pointer. It also checks ordinary child clipping, sibling stacking and pointer
+queries. It does not require a Wine or SAI archive or an X server.
