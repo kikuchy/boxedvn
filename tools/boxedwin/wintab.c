@@ -7,6 +7,12 @@
 static ContextW ctx;
 static HWND target;
 static UINT_PTR timer;
+static HWND timerWindow;
+static HINSTANCE module;
+static DWORD owner;
+static HHOOK inputHook;
+static BOOL inHook, draining;
+static const WCHAR TIMER_CLASS[]=L"BoxedWinWinTabTimer";
 static BOOL active;
 static unsigned first, count, capacity=128;
 static BoxedPen queue[LIMIT];
@@ -92,10 +98,10 @@ static void notify(UINT offset, UINT value) {
     if (ctx.s.options & 4) PostMessageW(target,ctx.s.base+offset,value,(LPARAM)&ctx);
 }
 
-// The owning UI thread pumps the timer and reads packets. No callback runs
-// on a worker thread after the application unloads the DLL.
-static void CALLBACK pump(HWND wnd,UINT msg,UINT_PTR id,DWORD now) {
-    if (!timer || id!=timer) return;
+// Both paths read only on the context owner's UI thread.
+static void drain(void) {
+    if (!timer || draining) return;
+    draining=TRUE;
     for (int n=0;n<64;n++) {
         BoxedPen p;
         int result;
@@ -107,12 +113,50 @@ static void CALLBACK pump(HWND wnd,UINT msg,UINT_PTR id,DWORD now) {
         queue[(first+count++)%LIMIT]=p;
         notify(0,p.serial);
     }
+    draining=FALSE;
+}
+static LRESULT CALLBACK timerProc(HWND w,UINT msg,WPARAM key,LPARAM data) {
+    if (msg==WM_TIMER && w==timerWindow && key==timer) {
+        drain();
+        return 0;
+    }
+    return DefWindowProcW(w,msg,key,data);
+}
+static LRESULT CALLBACK onInput(int action,WPARAM mode,LPARAM data) {
+    if (action!=HC_ACTION || mode!=PM_REMOVE || inHook || !data)
+        return CallNextHookEx(NULL,action,mode,data);
+    inHook=TRUE;
+    const MSG *m=(const MSG*)data;
+    if (active && (m->message==WM_MOUSEMOVE || m->message==WM_LBUTTONDOWN ||
+                   m->message==WM_LBUTTONUP || m->message==WM_LBUTTONDBLCLK) &&
+        (m->hwnd==target || IsChild(target,m->hwnd)))
+        drain();
+    const LRESULT result=CallNextHookEx(NULL,action,mode,data);
+    inHook=FALSE;
+    return result;
 }
 API HANDLE WINAPI WTOpenW(HWND w,const ContextW *c,BOOL enable) {
     if (timer || !w || !c || (c->s.data & ~MASK)) return NULL;
+    owner=GetCurrentThreadId();
+    if (GetWindowThreadProcessId(w,NULL)!=owner ||
+        !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                            GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            (LPCWSTR)(ULONG_PTR)timerProc,&module))
+        return NULL;
+    const WNDCLASSW wc={.lpfnWndProc=timerProc,.hInstance=module,.lpszClassName=TIMER_CLASS};
+    if (!RegisterClassW(&wc)) return NULL;
+    timerWindow=CreateWindowExW(0,TIMER_CLASS,L"",0,0,0,0,0,HWND_MESSAGE,NULL,module,NULL);
+    if (timerWindow) timer=SetTimer(timerWindow,1,10,NULL);
+    if (!timer) {
+        if (timerWindow) DestroyWindow(timerWindow);
+        timerWindow=NULL;
+        UnregisterClassW(TIMER_CLASS,module);
+        return NULL;
+    }
     ctx=*c; target=w; active=enable; first=count=0;
-    timer=SetTimer(NULL,0,10,pump);
-    if (!timer) return NULL;
+    // Unlike this hook, WM_TIMER may be deferred behind ordinary painting/input.
+    // Never consume or rewrite the application's input. The timer still handles idle queues.
+    inputHook=SetWindowsHookExW(WH_GETMESSAGE,onInput,NULL,owner);
     return &ctx;
 }
 API HANDLE WINAPI WTOpenA(HWND w,const ContextA *a,BOOL enable) {
@@ -121,8 +165,17 @@ API HANDLE WINAPI WTOpenA(HWND w,const ContextA *a,BOOL enable) {
     return WTOpenW(w,&c,enable);
 }
 API BOOL WINAPI WTClose(HANDLE h) {
-    if (!valid(h)) return FALSE;
-    KillTimer(NULL,timer); timer=0; count=0; target=NULL;
+    if (!valid(h) || GetCurrentThreadId()!=owner || inHook || draining) return FALSE;
+    if (inputHook && !UnhookWindowsHookEx(inputHook)) return FALSE;
+    inputHook=NULL;
+    KillTimer(timerWindow,timer);
+    timer=0;
+    // Queued WM_TIMER has no TimerProc pointer. Dispatch after close/unload is
+    // harmless because the private destination window no longer exists.
+    DestroyWindow(timerWindow);
+    timerWindow=NULL;
+    UnregisterClassW(TIMER_CLASS,module);
+    count=0; target=NULL;
     return TRUE;
 }
 API BOOL WINAPI WTEnable(HANDLE h,BOOL b) {
