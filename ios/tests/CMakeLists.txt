@@ -3,6 +3,7 @@
 
 add_executable(boxedvn_tests
     test_main.cpp
+    test_canvas_pan.cpp
     test_pe_inspector.cpp
     test_path_safety.cpp
     test_manifest.cpp

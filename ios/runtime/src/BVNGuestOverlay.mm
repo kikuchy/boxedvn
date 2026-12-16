@@ -41,6 +41,7 @@
 
 #include "BVNRuntime.h"
 #include "boxedpen.h"
+#include "BVNCanvasPan.h"
 
 static bool tabletEnabled;
 static bool drawingGestures;
@@ -297,7 +298,9 @@ static NSString* const kBVNPerformanceFrameTimeKey =
 static NSString* const kBVNPerformanceBatteryKey =
     @"BoxedVN.performance.battery";
 
-@interface BVNGuestOverlayView : UIView <UIPencilInteractionDelegate>
+@interface BVNGuestOverlayView : UIView <UIPencilInteractionDelegate> {
+    BVNCanvasPan<BVNGuestControlsSendKey, BVNGuestControlsSendPointer> _canvasPan;
+}
 @property(nonatomic) BOOL penDown;
 - (CGPoint)drawingPoint:(UIGestureRecognizer*)gesture;
 
@@ -1893,6 +1896,9 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
     if (!tabletEnabled) return NO;
     for (UITouch* touch in touches) {
         if (touch.type != UITouchTypePencil) continue;
+        // Release the pan before sending Pencil-down, not at a delayed
+        // pan cancellation that would release the Pencil's button instead.
+        if (phase == 1) _canvasPan.finish();
         self.penDown = phase != 2;
         NSArray<UITouch*>* samples = phase == 0 ? [event coalescedTouchesForTouch:touch] : nil;
         if (samples.count) {
@@ -1911,7 +1917,8 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
 }
 
 - (void)hoverPen:(UIHoverGestureRecognizer*)gesture {
-    if (!tabletEnabled || self.penDown || gesture.state != UIGestureRecognizerStateChanged) return;
+    if (!tabletEnabled || self.penDown || _canvasPan.active() ||
+        gesture.state != UIGestureRecognizerStateChanged) return;
     CGPoint point = [self drawingPoint:gesture];
     BVNGuestControlsSendPointer((int)point.x, (int)point.y, 0);
 }
@@ -1926,15 +1933,20 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
 }
 
 - (void)panCanvas:(UIPanGestureRecognizer*)gesture {
-    if (!drawingGestures || self.penDown || self.menuOpen) return;
+    if (!drawingGestures || self.penDown || self.menuOpen ||
+        gesture.state == UIGestureRecognizerStateEnded ||
+        gesture.state == UIGestureRecognizerStateCancelled ||
+        gesture.state == UIGestureRecognizerStateFailed) {
+        _canvasPan.finish();
+        return;
+    }
     CGPoint point = [self drawingPoint:gesture];
-    BOOL began = gesture.state == UIGestureRecognizerStateBegan;
-    BOOL ended = gesture.state == UIGestureRecognizerStateEnded ||
-                 gesture.state == UIGestureRecognizerStateCancelled;
-    uint32_t space = BVNGuestControlsScancodeForName("Space");
-    if (began) BVNGuestControlsSendKey(space, true);
-    BVNGuestControlsSendPointer((int)point.x, (int)point.y, began ? 1 : ended ? 2 : 0);
-    if (ended) BVNGuestControlsSendKey(space, false);
+    if (gesture.state == UIGestureRecognizerStateBegan) {
+        _canvasPan.begin(BVNGuestControlsScancodeForName("Space"),
+                         (int)lround(point.x), (int)lround(point.y));
+    } else if (gesture.state == UIGestureRecognizerStateChanged) {
+        _canvasPan.move((int)lround(point.x), (int)lround(point.y));
+    }
 }
 
 - (void)zoomCanvas:(UIPinchGestureRecognizer*)gesture {
@@ -2847,6 +2859,7 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
 
 - (void)toggleMenu {
     self.menuOpen = !self.menuOpen;
+    if (self.menuOpen) _canvasPan.finish();
     if (!self.menuOpen) {
         self.confirmingQuit = NO;
         self.pointerSettingsOpen = NO;
@@ -3252,6 +3265,7 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
 }
 
 - (void)releaseHeldKeys {
+    _canvasPan.finish();
     [self cancelTrackpadGesture];
     for (NSArray<BVNOverlayKey*>* row in self.keyRows) {
         for (BVNOverlayKey* key in row) {
