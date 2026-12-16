@@ -46,9 +46,12 @@ scripts/test-sai.sh build/boxedwin TinyCore15Wine11.0.zip sai2-20260702b-32bit-e
 scripts/test-sai.sh build/boxedwin TinyCore15Wine11.0.zip sai2-20260702b-32bit-en.zip grid-burst-mouse
 ```
 
-A failed burst prints the count and affected row/column numbers, retains its
-final frame and attempts a normal exit. The run fails even if both processes
-then exit normally. Do not treat a successful gated `grid` as a burst pass.
+A burst leaves the final frame and `grid-cells.json` with each cell's screen
+coordinates, widths and failure reason(s): blank, partial coverage, excessive
+width or ink touching the cell border. A failed run remains a failure even
+if both processes exit normally. Older frames of this same grid can be
+scored offline with `python3 tools/boxedwin/sai.py --classify-frame IMAGE`.
+Do not treat a successful gated `grid` as a burst pass.
 
 ### Reading the results
 

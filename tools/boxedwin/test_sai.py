@@ -3,7 +3,7 @@ import unittest
 
 from PIL import Image, ImageDraw
 
-from sai import PRESSURE, cell, grid_count, grid_missing, pressure_pass, pressure_widths
+from sai import PRESSURE, cell, grid_count, grid_missing, grid_results, pressure_pass, pressure_widths
 
 
 class SaiImages(unittest.TestCase):
@@ -35,6 +35,24 @@ class SaiImages(unittest.TestCase):
         self.assertEqual(grid_count(im, 100), 100)
         draw.line((x - 15, y, x, y), fill="black", width=3)
         self.assertEqual(grid_missing(im, 100), [98, 99])  # missing lift between two marks
+
+    def test_reports_distinct_cell_failure_causes(self):
+        im = Image.new("RGB", (1024, 768), "white")
+        draw = ImageDraw.Draw(im)
+        x, y = cell(1)
+        draw.ellipse((x - 1, y - 1, x + 1, y + 1), fill="black")
+        x, y = cell(2)
+        draw.line((x, y, x + 14, y), fill="black", width=11)
+        x, y = cell(3)
+        draw.line((x - 4, y, x + 14, y), fill="black", width=3)
+        x, y = cell(4)
+        draw.line((x, y, x + 14, y), fill=(179, 179, 179), width=3)
+
+        rows = list(grid_results(im, 5))
+        self.assertEqual([row["problems"] for row in rows],
+                         [["blank"], ["partial"], ["wide"], ["border"], []])
+        self.assertEqual(rows[4]["widths"], [3] * 7)
+        self.assertEqual([row["cell"] for row in rows], [f"r1c{i}" for i in range(1, 6)])
 
 
 if __name__ == "__main__":

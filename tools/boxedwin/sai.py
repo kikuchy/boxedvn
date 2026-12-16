@@ -4,12 +4,15 @@ This tests the Linux interpreter + WinTab, not a physical Pencil or iPad.
 Coordinates assume a clean profile, an unmaximized 768x576 main window on
 a 1024x768 desktop, and the default 512x512 canvas at 50% zoom.
 """
+import json
 import os
 from pathlib import Path
 from statistics import median
 import subprocess
 import sys
 import time
+
+from PIL import Image
 
 from sdl_driver import Driver
 
@@ -67,21 +70,32 @@ def cell(i):
     return 457 + i % 10 * 25, 186 + i // 10 * 25
 
 
-def grid_missing(im, count):
+def grid_results(im, count):
     pixels = im.load()
-    missing = []
     for i in range(count):
         x, y = cell(i)
         row = widths(im, range(x + 3, x + 10), y, 7)
         # Require a blank border, so one continuous drag across several
         # cells cannot count as separate successful strokes.
-        sides = ((a, b) for a in (x - 4, x + 19) for b in range(y - 8, y + 9))
+        sides = ((a, b) for a in (x - 4, x + 19) for b in range(y - 7, y + 8))
         ends = ((a, b) for a in range(x - 4, x + 20) for b in (y - 8, y + 8))
-        if (min(row) == 0 or max(row) > 8
-                or any(max(pixels[p]) < 230 for p in sides)
-                or any(max(pixels[p]) < 230 for p in ends)):
-            missing.append(i)
-    return missing
+        lo, hi = min(row), max(row)
+        edge = any(max(pixels[p]) < 230 for p in sides) or any(max(pixels[p]) < 230 for p in ends)
+        problems = []
+        if lo == 0:
+            ink = any(max(pixels[a, b]) < 230
+                      for a in range(x - 3, x + 19) for b in range(y - 7, y + 8))
+            problems.append("partial" if ink or edge else "blank")
+        if hi > 8:
+            problems.append("wide")
+        if edge:
+            problems.append("border")
+        yield {"cell": f"r{i // 10 + 1}c{i % 10 + 1}", "x": x, "y": y,
+               "widths": row, "problems": problems}
+
+
+def grid_missing(im, count):
+    return [i for i, row in enumerate(grid_results(im, count)) if row["problems"]]
 
 
 def grid_count(im, count):
@@ -159,15 +173,17 @@ def exercise(d, guest, run, mode):
         print(f"SAI {mode}: emitted 100 strokes in {time.monotonic() - start:.2f}s", flush=True)
         if mode != "grid":
             try:
-                until("grid-burst-100", lambda im: not grid_missing(im, 100), 20)
+                frame = until("grid-burst-100", lambda im: not grid_missing(im, 100), 20)
             except TimeoutError:
                 # Preserve the last scored frame, then close the app normally
                 # even when its visual regression failed.
-                from PIL import Image
-
-                with Image.open(run / "failed-grid-burst-100.png") as frame:
-                    missing = grid_missing(frame, 100)
-                cells = " ".join(f"r{i // 10 + 1}c{i % 10 + 1}" for i in missing)
+                with Image.open(run / "failed-grid-burst-100.png") as saved:
+                    frame = saved.convert("RGB")
+            results = list(grid_results(frame, 100))
+            (run / "grid-cells.json").write_text(json.dumps(results, indent=2) + "\n")
+            missing = [v for v in results if v["problems"]]
+            if missing:
+                cells = " ".join(f"{v['cell']}:{'/'.join(v['problems'])}" for v in missing)
                 incomplete = f"SAI {mode}: {100 - len(missing)}/100 clean cells; failed: {cells}"
                 print(incomplete, flush=True)
 
@@ -190,6 +206,11 @@ def exercise(d, guest, run, mode):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--classify-frame":
+        with Image.open(sys.argv[2]) as frame:
+            print(json.dumps(list(grid_results(frame.convert("RGB"), 100)), indent=2))
+        return
+
     host, wine, run = [Path(v).resolve() for v in sys.argv[1:4]]
     d = Driver(run / "control")
     env = dict(os.environ, BOXEDWIN_TEST_DIR=str(d.path), BOXEDWIN_PEN_MOUSE="1")
