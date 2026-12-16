@@ -66,6 +66,24 @@ When following up on a dropped stroke, retain the failed image and
 grid as a continuous 100-stroke pass. When verifying the app's other
 controls, distinguish successful operation from a later failure on close.
 
+For an instrumented Linux run, the offline order checker can join an
+existing development trace with the visual result:
+
+```sh
+python3 tools/boxedwin/sai_order.py grid-cells.json tablet-order.csv
+```
+
+This is a diagnostic, not a runtime dependency. The development trace CSV
+has columns `tag,when,a,b,c,d,e,f` in observed order. `when` is the
+guest's millisecond tick count. Tags `p` (tablet queue ingress) and `g`
+(successful guest read) contain serial, raw X/Y, contact, pressure and
+sample time. `t` records a retrieved WinTab notification with its serial
+in `a`. `m` contains the retrieved Win32 mouse message ID, its translated
+screen X/Y, message time and the message's reported screen X/Y; this is
+not proof the app acted on the message. The checker preserves absent or
+ambiguous edges as null. It does not infer a missing mouse event from a
+missed drawing, or a drawing from a successfully read WinTab packet.
+
 ## On an iPad
 
 1. On a Mac, check that the full Xcode iPhoneOS SDK, CMake, Ninja and an
