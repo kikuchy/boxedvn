@@ -178,6 +178,9 @@ cmake_options=(
     -DBOXEDVN_INTERPRETER=ON
     -DBOXEDVN_ENABLE_FEX64=OFF
     -DBOXEDVN_ENABLE_GUEST_X64=OFF
+    # The output directory can be reused after a DXMT/FEX build. Pass
+    # the empty value too; omission would reuse the previous CMake cache.
+    -DBOXEDVN_DXMT_NATIVE_ARCHIVE="${DXMT_NATIVE_ARCHIVE}"
     -DBOXEDVN_BUILD_TESTS=OFF
     -DBOXEDVN_SDL2_ROOT="${SDL2_PREFIX}"
     -DBOXEDVN_MOLTENVK_ROOT="${MOLTENVK_ROOT}"
@@ -197,9 +200,6 @@ if [[ ${ENABLE_FEX64} -eq 1 ]]; then
         -DBOXEDVN_ENABLE_FEX64=ON
         -DBOXEDVN_ENABLE_GUEST_X64=ON
         -DBOXEDVN_FEX64_ROOT="${FEX64_PREFIX}"
-    )
-    [[ -n "${DXMT_NATIVE_ARCHIVE}" ]] && cmake_options+=(
-        -DBOXEDVN_DXMT_NATIVE_ARCHIVE="${DXMT_NATIVE_ARCHIVE}"
     )
     log "Optional BoxedWine x86-64 guest ABI and FEX translator enabled"
 fi
