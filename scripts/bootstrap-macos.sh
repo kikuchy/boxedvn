@@ -51,6 +51,7 @@ fi
 
 # --- Build tools ------------------------------------------------------------
 missing_formulae=()
+missing_commands=()
 
 check_tool() {
     local command_name="$1"
@@ -61,15 +62,36 @@ check_tool() {
         return 0
     fi
     missing_formulae+=("${formula}")
-    report_problem "'${command_name}' is missing${minimum:+ (need ${minimum} or newer)}."
-    return 1
+    missing_commands+=("${command_name}")
+    warn "'${command_name}' is missing${minimum:+ (need ${minimum} or newer)}."
 }
 
 check_tool cmake cmake "3.24"
 check_tool ninja ninja
 check_tool git git
 
-# CMake version gate: presets version 6 needs 3.24.
+# --- Optional install -------------------------------------------------------
+if [[ -n "${missing_formulae[*]:-}" ]]; then
+    if [[ ${INSTALL} -eq 1 ]]; then
+        require_command brew "Install Homebrew from https://brew.sh, or install
+${missing_formulae[*]} another way."
+        log "Installing: ${missing_formulae[*]}"
+        brew install "${missing_formulae[@]}"
+        for tool in "${missing_commands[@]}"; do
+            if ! command -v "${tool}" >/dev/null 2>&1; then
+                report_problem "'${tool}' is still missing after installation. Check PATH."
+            fi
+        done
+    else
+        problems=$((problems + ${#missing_formulae[@]}))
+        printf '\nTo install the missing tools:\n'
+        printf '  brew install %s\n' "${missing_formulae[*]}"
+        printf 'or re-run this script with --install.\n'
+    fi
+fi
+
+# CMake version gate: presets version 6 needs 3.24. Check after the
+# optional install so a recovered tool is checked too.
 if command -v cmake >/dev/null 2>&1; then
     cmake_version="$(cmake --version | head -1 | awk '{print $3}')"
     cmake_major="${cmake_version%%.*}"
@@ -77,21 +99,6 @@ if command -v cmake >/dev/null 2>&1; then
     if (( cmake_major < 3 || (cmake_major == 3 && cmake_minor < 24) )); then
         report_problem "cmake ${cmake_version} is too old; BoxedVN needs 3.24 or newer
 for CMakePresets version 6."
-    fi
-fi
-
-# --- Optional install -------------------------------------------------------
-if [[ ${#missing_formulae[@]} -gt 0 ]]; then
-    if [[ ${INSTALL} -eq 1 ]]; then
-        require_command brew "Install Homebrew from https://brew.sh, or install
-${missing_formulae[*]} another way."
-        log "Installing: ${missing_formulae[*]}"
-        brew install "${missing_formulae[@]}"
-        problems=0
-    else
-        printf '\nTo install the missing tools:\n'
-        printf '  brew install %s\n' "${missing_formulae[*]}"
-        printf 'or re-run this script with --install.\n'
     fi
 fi
 
