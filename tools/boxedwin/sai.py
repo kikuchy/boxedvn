@@ -67,9 +67,9 @@ def cell(i):
     return 457 + i % 10 * 25, 186 + i // 10 * 25
 
 
-def grid_count(im, count):
+def grid_missing(im, count):
     pixels = im.load()
-    drawn = 0
+    missing = []
     for i in range(count):
         x, y = cell(i)
         row = widths(im, range(x + 3, x + 10), y, 7)
@@ -77,11 +77,15 @@ def grid_count(im, count):
         # cells cannot count as separate successful strokes.
         sides = ((a, b) for a in (x - 4, x + 19) for b in range(y - 8, y + 9))
         ends = ((a, b) for a in range(x - 4, x + 20) for b in (y - 8, y + 8))
-        if (min(row) > 0 and max(row) <= 8
-                and all(max(pixels[p]) >= 230 for p in sides)
-                and all(max(pixels[p]) >= 230 for p in ends)):
-            drawn += 1
-    return drawn
+        if (min(row) == 0 or max(row) > 8
+                or any(max(pixels[p]) < 230 for p in sides)
+                or any(max(pixels[p]) < 230 for p in ends)):
+            missing.append(i)
+    return missing
+
+
+def grid_count(im, count):
+    return count - len(grid_missing(im, count))
 
 
 def exercise(d, guest, run, mode):
@@ -126,6 +130,7 @@ def exercise(d, guest, run, mode):
     # The selected tile is blue, with a slightly different hover shade.
     until("brush", lambda im: im.getpixel((305, 328)) in ((212, 212, 255), (219, 219, 255)))
 
+    incomplete = None
     if mode == "pressure":
         for i, (key, y) in enumerate(PRESSURE):
             stroke(d, key, 485, y, 181, 3)
@@ -139,14 +144,30 @@ def exercise(d, guest, run, mode):
     else:
         click(295, 510)  # Brush size 10 at 50% zoom.
         time.sleep(2)
+        start = time.monotonic()
         for i in range(100):
-            stroke(d, "F7" if i % 2 else "F6", *cell(i), 14, 2)
-            # Wait for a rendered stroke before the next contact. This is a
-            # correctness test, not a throughput benchmark. Never redraw a
-            # missing mark: a dropped stroke must fail the run.
-            time.sleep(5 if i == 0 else .35)
-            until(f"grid-{i + 1:03d}", lambda im: grid_count(im, i + 1) == i + 1,
-                  20, save=i == 0 or i % 10 == 9)
+            key = "F8" if mode == "grid-burst-mouse" else "F7" if i % 2 else "F6"
+            stroke(d, key, *cell(i), 14, 2)
+            if mode == "grid":
+                # The gated test waits for visible ink before the next contact.
+                # Unlike the burst modes, it is not a cadence test.
+                time.sleep(5 if i == 0 else .35)
+                until(f"grid-{i + 1:03d}", lambda im: grid_count(im, i + 1) == i + 1,
+                      20, save=i == 0 or i % 10 == 9)
+        print(f"SAI {mode}: emitted 100 strokes in {time.monotonic() - start:.2f}s", flush=True)
+        if mode != "grid":
+            try:
+                until("grid-burst-100", lambda im: not grid_missing(im, 100), 20)
+            except TimeoutError:
+                # Preserve the last scored frame, then close the app normally
+                # even when its visual regression failed.
+                from PIL import Image
+
+                with Image.open(run / "failed-grid-burst-100.png") as frame:
+                    missing = grid_missing(frame, 100)
+                cells = " ".join(f"r{i // 10 + 1}c{i % 10 + 1}" for i in missing)
+                incomplete = f"SAI {mode}: {100 - len(missing)}/100 clean cells; failed: {cells}"
+                print(incomplete, flush=True)
 
     click(752, 12)
     until("discard", lambda im: im.getpixel((264, 243)) == (48, 48, 48)
@@ -156,6 +177,9 @@ def exercise(d, guest, run, mode):
     log = (run / "sai.log").read_text(errors="replace").splitlines()
     if status or "Boxedwine shutdown" not in log or "BOXEDWIN_GUEST_EXIT status=0" not in log:
         raise RuntimeError(f"incomplete shutdown (exit {status}); see sai.log")
+    if incomplete:
+        print("SAI guest and host exited cleanly after the incomplete drawing", flush=True)
+        raise RuntimeError(incomplete)
     print(f"SAI {mode} PASS, clean guest and host shutdown")
 
 

@@ -3,7 +3,7 @@ import unittest
 
 from PIL import Image, ImageDraw
 
-from sai import PRESSURE, cell, grid_count, pressure_pass, pressure_widths
+from sai import PRESSURE, cell, grid_count, grid_missing, pressure_pass, pressure_widths
 
 
 class SaiImages(unittest.TestCase):
@@ -30,11 +30,11 @@ class SaiImages(unittest.TestCase):
             draw.line((x, y, x + 14, y), fill="black", width=5)
         x, y = cell(99)
         draw.ellipse((x - 2, y - 2, x + 2, y + 2), fill="black")
-        self.assertEqual(grid_count(im, 100), 99)  # dot
+        self.assertEqual(grid_missing(im, 100), [99])  # dot
         draw.line((x, y, x + 14, y), fill="black", width=5)
         self.assertEqual(grid_count(im, 100), 100)
         draw.line((x - 15, y, x, y), fill="black", width=3)
-        self.assertEqual(grid_count(im, 100), 98)  # missing lift between two marks
+        self.assertEqual(grid_missing(im, 100), [98, 99])  # missing lift between two marks
 
 
 if __name__ == "__main__":

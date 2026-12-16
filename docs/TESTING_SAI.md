@@ -34,6 +34,22 @@ canvases. `pressure` compares the rendered width of two light and two firm
 strokes; `grid` checks 100 separate canvas cells. Both require process exit.
 A failed or intermittent SAI run cannot be replaced by a passing fixture run.
 
+### Reproduce input losses without waiting between strokes
+
+The two burst modes send the same timed gestures as `grid`, but never wait
+for the app to render one mark before beginning the next. They measure the
+actual time to emit the strokes; this is still scripted input, not a hardware
+latency benchmark. Run the mouse control under comparable load.
+
+```sh
+scripts/test-sai.sh build/boxedwin TinyCore15Wine11.0.zip sai2-20260702b-32bit-en.zip grid-burst
+scripts/test-sai.sh build/boxedwin TinyCore15Wine11.0.zip sai2-20260702b-32bit-en.zip grid-burst-mouse
+```
+
+A failed burst prints the count and affected row/column numbers, retains its
+final frame and attempts a normal exit. The run fails even if both processes
+then exit normally. Do not treat a successful gated `grid` as a burst pass.
+
 ### Reading the results
 
 Keep the tests separate. The PE32 fixture checks whether our queue, UI
