@@ -34,6 +34,18 @@ canvases. `pressure` compares the rendered width of two light and two firm
 strokes; `grid` checks 100 separate canvas cells. Both require process exit.
 A failed or intermittent SAI run cannot be replaced by a passing fixture run.
 
+### Check WinTab dispatch while the guest is busy
+
+`scripts/test-tablet-owner.sh build/boxedwin TinyCore15Wine11.0.zip` runs a
+separate self-authored Windows GUI fixture. The fixture continuously requests
+paint through an ordinary Win32 message loop, and the Linux driver waits for
+every normal held mouse move. It verifies that real WinTab contact reaches
+the busy UI during a stroke, an unrelated window's pointer event does not
+trigger delivery, queued pen data is still read when the UI becomes idle,
+and a retained timer message does not invoke the library after close and unload.
+The test checks WinTab and native mouse delivery separately; it does not
+assert that SAI drew the stroke.
+
 ### Reproduce input losses without waiting between strokes
 
 The two burst modes send the same timed gestures as `grid`, but never wait
