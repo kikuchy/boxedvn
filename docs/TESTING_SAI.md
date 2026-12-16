@@ -53,6 +53,13 @@ if both processes exit normally. Older frames of this same grid can be
 scored offline with `python3 tools/boxedwin/sai.py --classify-frame IMAGE`.
 Do not treat a successful gated `grid` as a burst pass.
 
+To inspect border-only failures without changing the gate, run
+`python3 tools/boxedwin/sai_border.py IMAGE` on a saved 100-cell grid.
+This lists affected sides and the darkness of each border pixel, and checks
+which stroke interiors it reaches through 8-connected pixels, including
+between cells. An isolated dot, one extended stroke, and a bridge between
+strokes remain distinct. None turns a failing cell into a pass.
+
 ### Reading the results
 
 Keep the tests separate. The PE32 fixture checks whether our queue, UI
