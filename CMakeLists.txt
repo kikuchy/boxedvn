@@ -79,6 +79,9 @@ set(BOXEDVN_MOLTENVK_ROOT "" CACHE PATH
 # ---------------------------------------------------------------------------
 # Platform identification
 # ---------------------------------------------------------------------------
+set(BOXEDVN_MOLTENVK_SIMULATOR_LIBRARY "" CACHE FILEPATH
+    "Simulator arm64 static MoltenVK archive; not used for device builds")
+
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(BOXEDVN_TARGET_IOS TRUE)
 else()
@@ -250,12 +253,23 @@ if(BOXEDVN_TARGET_IOS)
         "${CMAKE_CURRENT_SOURCE_DIR}/ios/runtime/include"
     )
 
-    if(NOT BOXEDVN_MOLTENVK_ROOT)
-        message(FATAL_ERROR
-            "BOXEDVN_MOLTENVK_ROOT is not set. Run fetch-dependencies.sh first.")
+    string(TOLOWER "${CMAKE_OSX_SYSROOT}" _boxedvn_ios_sysroot)
+    if(_boxedvn_ios_sysroot MATCHES "iphonesimulator")
+        if(NOT BOXEDVN_INTERPRETER OR BOXEDVN_ENABLE_FEX64 OR BOXEDVN_ENABLE_GUEST_X64)
+            message(FATAL_ERROR "The iOS Simulator build requires the IA-32 interpreter.")
+        endif()
+        set(BOXEDVN_MOLTENVK_LIBRARY "${BOXEDVN_MOLTENVK_SIMULATOR_LIBRARY}")
+        if(NOT BOXEDVN_MOLTENVK_LIBRARY)
+            message(FATAL_ERROR "Use scripts/build-ios-simulator.sh to select the Simulator MoltenVK archive.")
+        endif()
+    else()
+        if(NOT BOXEDVN_MOLTENVK_ROOT)
+            message(FATAL_ERROR
+                "BOXEDVN_MOLTENVK_ROOT is not set. Run fetch-dependencies.sh first.")
+        endif()
+        set(BOXEDVN_MOLTENVK_LIBRARY
+            "${BOXEDVN_MOLTENVK_ROOT}/MoltenVK/static/MoltenVK.xcframework/ios-arm64/libMoltenVK.a")
     endif()
-    set(BOXEDVN_MOLTENVK_LIBRARY
-        "${BOXEDVN_MOLTENVK_ROOT}/MoltenVK/static/MoltenVK.xcframework/ios-arm64/libMoltenVK.a")
     if(NOT EXISTS "${BOXEDVN_MOLTENVK_LIBRARY}")
         message(FATAL_ERROR
             "MoltenVK static iOS library not found at ${BOXEDVN_MOLTENVK_LIBRARY}")
@@ -348,8 +362,7 @@ if(BOXEDVN_TARGET_IOS)
 elseif(BOXEDVN_BUILD_MACOS_HOST)
     # The macOS host needs the same generated Vulkan bridge as the device so
     # that DXVK reaches MoltenVK by the identical path. The bundled macOS
-    # MoltenVK is universal (x86_64 + arm64), unlike the iOS package which is
-    # arm64-only - which is also why the iOS Simulator cannot run this stack.
+    # MoltenVK is universal (x86_64 + arm64).
     target_compile_definitions(boxedwine_core PUBLIC BOXEDWINE_VULKAN)
 endif()
 

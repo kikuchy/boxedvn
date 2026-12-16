@@ -134,7 +134,27 @@ The full list is in [docs/KNOWN_LIMITATIONS_IOS.md](docs/KNOWN_LIMITATIONS_IOS.m
 | Root filesystem | downloaded separately, see below |
 | Building | macOS with a full Xcode, CMake 3.24+, Ninja |
 
-The iOS Simulator is not supported: Boxedwine's ARM64 JIT cannot run there.
+### iOS Simulator (Apple Silicon, experimental)
+
+The Simulator build uses the IA-32 interpreter rather than the device's
+optional JIT/FEX backend. Use a native Apple Silicon terminal and a full
+Xcode installation with iOS Simulator support, CMake, Ninja, and Python 3.
+
+```sh
+bash scripts/build-ios-simulator.sh
+# With an iOS Simulator already booted:
+xcrun simctl list devices booted
+bash scripts/build-ios-simulator.sh --run YOUR-SIMULATOR-UDID
+```
+
+The script keeps its generated Xcode project and libraries under
+`build/ios-simulator-Release`, and prints the path to the resulting
+`BoxedVN.app`. It neither modifies the device Xcode project nor creates an IPA.
+An Apple Developer account is not required. Import the IA-32 Wine ZIP in the app;
+Wine, WinTab and Windows apps are not included. Use this build for app UI and
+guest mouse input experiments; actual Apple Pencil pressure still requires an
+iPad. Simulator builds are experimental; Windows application compatibility
+and graphics are not guaranteed.
 
 ---
 

@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# BoxedVN: build the IA-32 interpreter app for iOS Simulator on Apple Silicon.
+# GPLv2; see license.txt.
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
+source "${BOXEDVN_SCRIPT_DIR}/dependencies.lock.sh"
+
+usage() {
+    cat <<'HELP'
+Usage: scripts/build-ios-simulator.sh [--skip-dependencies] [--run UDID]
+Builds a Release Simulator .app without Apple Developer provisioning.
+--run UDID installs and launches it on the specified booted iOS Simulator.
+This build does not generate an IPA or bundle Wine.
+HELP
+}
+
+skip_dependencies=0
+simulator_udid=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --skip-dependencies) skip_dependencies=1; shift ;;
+        --run)
+            [[ $# -ge 2 && "$2" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]] \
+                || die "Pass the UDID of a booted iOS Simulator (xcrun simctl list devices booted)."
+            simulator_udid="$2"; shift 2 ;;
+        -h|--help) usage; exit 0 ;;
+        *) die "Unknown argument '$1'. Run with --help." ;;
+    esac
+done
+
+require_macos
+[[ "$(uname -m)" == arm64 ]] \
+    || die "Run in a native Apple Silicon terminal, not under Rosetta."
+for tool in cmake ninja xcodebuild xcrun python3; do
+    require_command "$tool"
+done
+xcrun --sdk iphonesimulator --show-sdk-path >/dev/null \
+    || die "The iOS Simulator SDK was not found. Check xcode-select -p and install iOS support in Xcode."
+
+out="${BOXEDVN_ROOT}/build/ios-simulator-Release"
+mkdir -p "$out" "$BOXEDVN_THIRD_PARTY"
+BOXEDVN_THIRD_PARTY="$(cd "$BOXEDVN_THIRD_PARTY" && pwd)"
+# Use the pinned dependency fetcher, but never use its iPhoneOS SDL build.
+if [[ $skip_dependencies -eq 0 ]]; then
+    "${BOXEDVN_SCRIPT_DIR}/fetch-dependencies.sh" --platform ios-simulator --configuration Release
+fi
+sdl="${BOXEDVN_THIRD_PARTY}/prefix/ios-simulator"
+molten_root="${BOXEDVN_THIRD_PARTY}/src/MoltenVK-ios-${BOXEDVN_MOLTENVK_VERSION}"
+xcframework="$molten_root/MoltenVK/static/MoltenVK.xcframework"
+xcodegen="${BOXEDVN_THIRD_PARTY}/xcodegen-${BOXEDVN_XCODEGEN_VERSION}/bin/xcodegen"
+require_file "$sdl/lib/libSDL2.a" "Run again without --skip-dependencies."
+require_file "$xcframework/Info.plist" "Run again without --skip-dependencies."
+[[ -x "$xcodegen" ]] || die "Pinned XcodeGen not found; run again without --skip-dependencies."
+
+# arm64 alone is not enough: select Apple's Simulator platform variant first.
+molten_sim="$(python3 - "$xcframework" <<'PY'
+import pathlib
+import plistlib
+import sys
+
+root = pathlib.Path(sys.argv[1])
+with (root / "Info.plist").open("rb") as stream:
+    entries = plistlib.load(stream)["AvailableLibraries"]
+for entry in entries:
+    if (entry["SupportedPlatform"] == "ios"
+            and entry.get("SupportedPlatformVariant") == "simulator"
+            and "arm64" in entry["SupportedArchitectures"]):
+        print(root / entry["LibraryIdentifier"] / entry["LibraryPath"])
+        break
+else:
+    sys.exit("MoltenVK's pinned XCFramework has no iOS Simulator arm64 slice.")
+PY
+)"
+require_file "$molten_sim"
+# libtool would otherwise also merge any Intel objects in the universal archive.
+molten_thin="$out/libMoltenVK-arm64.a"
+case "$(xcrun lipo -archs "$molten_sim")" in
+    arm64) cp "$molten_sim" "$molten_thin" ;;
+    *) xcrun lipo "$molten_sim" -thin arm64 -output "$molten_thin" ;;
+esac
+
+cmake -S "$BOXEDVN_ROOT" -B "$out/cmake" -G Ninja \
+    -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator \
+    -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 \
+    -DCMAKE_BUILD_TYPE=Release -DBOXEDVN_INTERPRETER=ON \
+    -DBOXEDVN_ENABLE_FEX64=OFF -DBOXEDVN_ENABLE_GUEST_X64=OFF \
+    -DBOXEDVN_BUILD_TESTS=OFF -DBOXEDVN_BUILD_RUNTIME=ON \
+    -DBOXEDVN_SDL2_ROOT="$sdl" -DBOXEDVN_MOLTENVK_ROOT="$molten_root" \
+    -DBOXEDVN_MOLTENVK_SIMULATOR_LIBRARY="$molten_thin"
+cmake --build "$out/cmake" --target boxedvn_merged --parallel "$(sysctl -n hw.ncpu)"
+require_file "$out/cmake/libboxedvn.a"
+
+# Stage only the frontend inputs. Never overwrite ios/BoxedVN.xcodeproj or
+# change the device's bundled resources/signing settings.
+stage="$out/xcode"
+mkdir -p "$stage/ios/app"
+for path in Sources Resources Info.plist BoxedVN-Bridging-Header.h; do
+    ln -sfn "$BOXEDVN_ROOT/ios/app/$path" "$stage/ios/app/$path"
+done
+ln -sfn "$BOXEDVN_ROOT/ios/runtime" "$stage/ios/runtime"
+ln -sfn "$BOXEDVN_ROOT/THIRD_PARTY_NOTICES.md" "$stage/THIRD_PARTY_NOTICES.md"
+ln -sfn "$BOXEDVN_THIRD_PARTY" "$stage/third_party"
+for fragment in wine64 dxvk tablet; do
+    cp "$BOXEDVN_ROOT/ios/resources-$fragment.yml" "$stage/ios/"
+done
+# A separate bundle ID keeps the Simulator's app data distinct.
+sed -e 's/^    SUPPORTED_PLATFORMS: iphoneos$/    SUPPORTED_PLATFORMS: iphonesimulator/' \
+    -e '/^    SUPPORTED_PLATFORMS: iphonesimulator$/a\
+    BVN_INCLUDE_DIR: $(SRCROOT)/runtime/include\
+    BVN_LIBRARY_DIR: $(SRCROOT)/../../cmake
+' \
+    -e 's/^        PRODUCT_BUNDLE_IDENTIFIER: org\.boxedwine\.boxedvn$/        PRODUCT_BUNDLE_IDENTIFIER: org.boxedwine.boxedvn.simulator/' \
+    "$BOXEDVN_ROOT/ios/project.yml" > "$stage/ios/project.yml"
+grep -qx '    SUPPORTED_PLATFORMS: iphonesimulator' "$stage/ios/project.yml" \
+    || die "The project platform declaration changed."
+grep -qx '        PRODUCT_BUNDLE_IDENTIFIER: org.boxedwine.boxedvn.simulator' "$stage/ios/project.yml" \
+    || die "The project bundle ID declaration changed."
+(
+    cd "$stage/ios"
+    BVN_INCLUDE_WINE64=false BVN_INCLUDE_DXVK=false BVN_INCLUDE_TABLET=false \
+        "$xcodegen" generate --spec project.yml --project . --quiet
+)
+project="$stage/ios/BoxedVN.xcodeproj"
+require_file "$project/project.pbxproj"
+revision="$(git -C "$BOXEDVN_ROOT" rev-parse --short=8 HEAD 2>/dev/null || printf unknown)"
+if [[ "$revision" != unknown ]] && ! git -C "$BOXEDVN_ROOT" diff --quiet HEAD; then
+    revision="$revision+dirty"
+fi
+xcodebuild -project "$project" -scheme BoxedVN -configuration Release \
+    -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+    -derivedDataPath "$out/DerivedData" \
+    BVN_INCLUDE_DIR="$BOXEDVN_ROOT/ios/runtime/include" \
+    BVN_LIBRARY_DIR="$out/cmake" BVN_BUILD_REVISION="$revision" \
+    CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+    DEVELOPMENT_TEAM="" build 2>&1 | tee "$out/xcodebuild.log"
+app="$out/DerivedData/Build/Products/Release-iphonesimulator/BoxedVN.app"
+require_file "$app/BoxedVN"
+# Apple tool output uses the Mach-O platform rather than just the CPU type.
+xcrun vtool -show-build "$app/BoxedVN" | grep -Ei 'platform[[:space:]]+(IOSSIMULATOR|iOS[-[:space:]]Simulator|7)([[:space:]]|$)' >/dev/null \
+    || die "The produced executable is not marked as iOS Simulator."
+ok "$app"
+
+if [[ -n "$simulator_udid" ]]; then
+    xcrun simctl install "$simulator_udid" "$app"
+    xcrun simctl launch "$simulator_udid" org.boxedwine.boxedvn.simulator
+fi
