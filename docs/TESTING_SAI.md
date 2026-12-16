@@ -12,6 +12,27 @@ any artwork. Restricted mode is enough to test a disposable canvas.
 SAI's own file saving, reopening, and editing of saved files require
 a valid license and count as untested unless performed with one.
 
+## On Linux
+
+Build the host with `BOXEDVN_INTERPRETER=ON` and `BOXEDWIN_TEST_INPUT=ON`,
+then use the Wine 11.0 IA-32 root filesystem ZIP and a Python 3 interpreter
+with Pillow. Set `PYTHON` or `MINGW_CC` if the appropriate programs are not
+on `PATH`.
+
+```sh
+# Self-contained PE32 test fixture; no SAI files or license needed.
+scripts/test-boxedwin.sh build/boxedwin TinyCore15Wine11.0.zip 100
+
+# Optional: use the official SYSTEMAX ZIP downloaded separately.
+scripts/test-sai.sh build/boxedwin TinyCore15Wine11.0.zip sai2-20260702b-32bit-en.zip pressure
+scripts/test-sai.sh build/boxedwin TinyCore15Wine11.0.zip sai2-20260702b-32bit-en.zip grid
+```
+
+The SAI runs use separate temporary Wine prefixes and discard their test
+canvases. `pressure` compares the rendered width of two light and two firm
+strokes; `grid` checks 100 separate canvas cells. Both require process exit.
+A failed or intermittent SAI run cannot be replaced by a passing fixture run.
+
 ## On an iPad
 
 1. On a Mac with Xcode and MinGW, build a slim interpreter-only package:
