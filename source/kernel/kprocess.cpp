@@ -4789,6 +4789,7 @@ static NativeThreadSample sampleNativeThread(KThread* thread) {
 static void describeNativePc(KProcess* process, uint64_t pc, char* out,
                              size_t outSize) {
     out[0] = '\0';
+#ifdef BOXEDWINE_HOST_EXCEPTIONS
     if (!pc || !process || !process->memory) {
         return;
     }
@@ -4810,6 +4811,12 @@ static void describeNativePc(KProcess* process, uint64_t pc, char* out,
     }
     snprintf(out, outSize, " mappedGuest=%08X %s+%08X", guestEip,
              module.length() ? module.c_str() : "unknown", moduleEip);
+#else
+    // Interpreter-only builds have no native-to-guest JIT address table.
+    (void)process;
+    (void)pc;
+    (void)outSize;
+#endif
 }
 #endif
 
