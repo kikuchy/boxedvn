@@ -166,9 +166,9 @@ struct LibraryView: View {
                     LabeledContent("Status") {
                         HStack(spacing: 6) {
                             Circle()
-                                .fill(model.jit.isUsable ? Color.green : Color.orange)
+                                .fill(!model.jit.jitCompiledIn || model.jit.isUsable ? Color.green : Color.orange)
                                 .frame(width: 8, height: 8)
-                            Text(model.jit.isUsable ? "JIT ready" : "JIT unavailable")
+                            Text(model.jit.jitCompiledIn ? (model.jit.isUsable ? "JIT ready" : "JIT unavailable") : "IA-32 interpreter")
                         }
                     }
                 }
@@ -1092,12 +1092,14 @@ struct GameDetailView: View {
     @State private var selected: String = ""
     @State private var argumentsText = ""
     @State private var environmentText = ""
+    @State private var profile = AppProfile()
+    @State private var importingProfile = false
     @State private var workingDirectory = ""
     @State private var resolution = "default"
     @State private var renderer = "automatic"
     @State private var saveError: String?
 
-    private let resolutions = ["default", "640x480", "800x600", "1024x576",
+    private let resolutions = ["default", "640x480", "800x600", "1024x576", "1024x768",
                                "1280x720", "1280x960", "1366x1024",
                                "1600x1200", "1920x1080"]
     private let renderers = ["automatic", "wined3d", "dxvk"]
@@ -1138,6 +1140,30 @@ struct GameDetailView: View {
                 }
             }
 
+            Section("Input and access") {
+                Toggle("Apple Pencil via WinTab", isOn: $profile.tablet)
+                Toggle("Drawing gestures", isOn: $profile.gestures)
+                Toggle("Allow network sockets", isOn: $profile.network)
+                Toggle("Mount shared files", isOn: $profile.shareFiles)
+                Button("Apply SAI drawing settings") {
+                    profile = .drawing
+                    if !argumentsText.contains("--bvn-locale=") {
+                        argumentsText += "\n--bvn-locale=ja"
+                    }
+                    resolution = "1024x768"
+                }
+                Button("Import input and access settings") { importingProfile = true }
+                ShareLink(item: profile.json) { Text("Export settings as JSON text") }
+            }
+            .fileImporter(isPresented: $importingProfile, allowedContentTypes: [.json]) { result in
+                do {
+                    let url = try result.get()
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    let bytes = try Data(contentsOf: url)
+                    profile = try JSONDecoder().decode(AppProfile.self, from: bytes)
+                } catch { saveError = error.localizedDescription }
+            }
             Section("Launch settings") {
                 TextField("Arguments (one per line)", text: $argumentsText,
                           axis: .vertical)
@@ -1180,7 +1206,7 @@ struct GameDetailView: View {
                 }
                     .disabled(!canLaunchSelection)
             } footer: {
-                if !model.jit.isUsable {
+                if model.jit.jitCompiledIn && !model.jit.isUsable {
                     Text("JIT is not available, so launching will fail. "
                          + model.jit.detail)
                         .foregroundStyle(.orange)
@@ -1196,6 +1222,7 @@ struct GameDetailView: View {
         }
         .navigationTitle(game.title)
         .task {
+            profile = AppProfile.load(game.id)
             selected = game.selectedExecutable
             workingDirectory = game.workingDirectory
             argumentsText = GameLibrary.arguments(for: game).joined(separator: "\n")
@@ -1269,6 +1296,7 @@ struct GameDetailView: View {
 
     @discardableResult
     private func save() -> Bool {
+        profile.save(game.id)
         let arguments = argumentsText
             .split(separator: "\n", omittingEmptySubsequences: true)
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -1399,8 +1427,12 @@ struct StatusView: View {
 
     var body: some View {
         List {
-            JITStatusSection()
-            JITHintSection()
+            if model.jit.jitCompiledIn {
+                JITStatusSection()
+                JITHintSection()
+            } else {
+                Section("CPU") { Text(model.jit.detail) }
+            }
 
             Section {
                 LabeledContent("Increased-memory entitlement",

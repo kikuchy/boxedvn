@@ -339,6 +339,7 @@ final class AppModel: ObservableObject {
         // and the immediate consequence was that every existing save vanished:
         // still on disk, in the per-game prefix, but not in the prefix the
         // game was now booting from.
+        let profile = AppProfile.load(game.id)
         let writableRoot = prefixes.appendingPathComponent(game.winePrefix)
         let container = containers.first { $0.prefixName == game.winePrefix }
         // A shortcut copies its container defaults when it is created, after
@@ -350,14 +351,15 @@ final class AppModel: ObservableObject {
             ? (container?.renderer ?? game.renderer)
             : game.renderer
         do {
+            let environment = try profile.prepare(game)
             try Session.launch(
                 rootFilesystem: rootFilesystem,
                 writableRoot: writableRoot,
                 gameDirectory: game.contentDirectory,
-                sharedDirectory: Storage.sharedFiles,
+                sharedDirectory: profile.shareFiles ? Storage.sharedFiles : nil,
                 executablePath: game.guestExecutablePath,
                 arguments: GameLibrary.arguments(for: game),
-                environment: GameLibrary.environment(for: game),
+                environment: environment,
                 workingDirectory: game.guestWorkingDirectory,
                 width: game.requestedWidth,
                 height: game.requestedHeight,
@@ -367,7 +369,8 @@ final class AppModel: ObservableObject {
                 sharedDriveLetter:
                     container?.sharedDriveLetter.lowercased().first ?? "e",
                 windowsVersion: container?.windowsVersion,
-                compatibilityDirectory: game.compatibilityDirectory
+                compatibilityDirectory: game.compatibilityDirectory,
+                profile: profile
             )
         } catch {
             alertMessage = error.localizedDescription

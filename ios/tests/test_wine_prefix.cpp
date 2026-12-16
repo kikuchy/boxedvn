@@ -626,6 +626,14 @@ BOXEDVN_TEST(japanese_prefix_sets_the_ansi_codepage_wine_converts_filenames_with
     CHECK_CONTAINS(system, "Nls\\\\CodePage");
     CHECK_CONTAINS(system, "\"ACP\"=\"932\"");
     CHECK_CONTAINS(system, "\"OEMCP\"=\"932\"");
+    const auto fonts = prefix / "home/username/.wine/drive_c/windows/Fonts";
+    CHECK(readTestFile(prefix / "home/username/.wine/user.reg").find("IPAGothic") == std::string::npos);
+    fs::create_directories(fonts, ec);
+    std::ofstream(fonts / "ipag.ttf") << "fixture";
+    CHECK(prepareWinePrefix(archive.string(), prefix.string(), WineRenderer::Vulkan,
+                            WineAnsiCodepage::Japanese).ok);
+    CHECK_CONTAINS(readTestFile(prefix / "home/username/.wine/user.reg"),
+                   "\"MS UI Gothic\"=\"IPAGothic\"");
 
     // The default must not touch it: an English title on a CP932 prefix has
     // the same problem in the other direction.

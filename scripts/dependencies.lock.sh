@@ -49,5 +49,5 @@ BOXEDVN_ROOTFS_DEFAULT="wine11"
 
 BOXEDVN_ROOTFS_ENTRIES=(
   "wine10|https://boxedwine.org/v2/5/TinyCore15Wine10.0.zip|f0ed13eaf0c11bc95b229e2a747f04167c4e63445dc274d122758bd7e84b5572|156582181|TinyCore 15 with Wine 10.0 (legacy fallback; Song of Saya hangs on this Wine release)"
-  "wine11|https://boxedwine.org/v2/7/TinyCore15Wine11.0.zip|41835c49ce0e582a1d7a610243a8e4a95bc59996fb780c09705dc476bb9b6493|162748254|TinyCore 15 with Wine 11.0 (default; includes Wine's Song of Saya critical-section fix)"
+  "wine11|https://boxedwine.org/v2/64/TinyCore15Wine11.0.zip|dc4a5f529a53d137205d822be110bde461e0d9ffa03e19e4bd61db621523e2ec|216601909|TinyCore 15 with Wine 11.0 (default; includes Wine's Song of Saya critical-section fix)"
 )

@@ -236,7 +236,31 @@ static void x11_ReparentWindow(CPU* cpu) {
 }
 
 static void x11_QueryTree(CPU* cpu) {
-    kpanic("x11_QueryTree");
+    XServer* server = XServer::getServer();
+    XWindowPtr window = server->getWindow(ARG2);
+    KMemory* memory = cpu->memory;
+    EAX = 0;
+    if (!window) return;
+    const U32 outputs[] = {ARG3, ARG4, ARG5, ARG6};
+    for (U32 dest : outputs) {
+        if (dest > UINT32_MAX - 4 || !memory->canWrite(dest, 4)) return;
+    }
+    std::vector<U32> children;
+    window->getChildIds(children); // bottom to top, including unmapped windows
+    U32 list = 0;
+    if (!children.empty()) {
+        if (children.size() > UINT32_MAX / 4) return;
+        U32 bytes = (U32)children.size() * 4;
+        list = cpu->thread->process->alloc(cpu->thread, bytes);
+        if (!list) return;
+        memory->memcpy(list, children.data(), bytes);
+    }
+    auto parent = window->getParent();
+    memory->writed(outputs[0], server->getRoot()->id);
+    memory->writed(outputs[1], parent ? parent->id : 0);
+    memory->writed(outputs[2], list);
+    memory->writed(outputs[3], (U32)children.size());
+    EAX = 1;
 }
 
 //int XChangeWindowAttributes(Display* display, Window w, unsigned long valuemask, XSetWindowAttributes* attributes)

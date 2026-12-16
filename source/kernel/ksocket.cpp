@@ -51,6 +51,17 @@ BString socketAddressName(KMemory* memory, U32 address, U32 len) {
     return B("Unknown address family");
 }
 
+#ifdef BOXEDWINE_INTERPRETER
+static std::atomic<bool> allowInternet{false};
+#ifdef __linux__
+void setInterpreterNetworkFromHost() {
+    const char* value = std::getenv("BOXEDWIN_ALLOW_NETWORK");
+    allowInternet.store(value && strcmp(value, "1") == 0);
+}
+#endif
+extern "C" void boxedWinAllowInternet(bool value) { allowInternet.store(value); }
+#endif
+
 U32 ksocket(U32 domain, U32 type, U32 protocol) {
     if (domain==K_AF_UNIX) {
         std::shared_ptr<KUnixSocketObject> kSocket = std::make_shared<KUnixSocketObject>(domain, type, protocol);
@@ -61,6 +72,9 @@ U32 ksocket(U32 domain, U32 type, U32 protocol) {
         KFileDescriptorPtr result = KThread::currentThread()->process->allocFileDescriptor(kSocket, K_O_RDWR, 0, -1, 0);
         return result->handle;
     } else if (domain == K_AF_INET) {
+#ifdef BOXEDWINE_INTERPRETER
+        if (!allowInternet.load()) return -K_EACCES;
+#endif
         std::shared_ptr<KNativeSocketObject> s = std::make_shared<KNativeSocketObject>(domain, type, protocol);
         if (s->error) {
             return s->error;

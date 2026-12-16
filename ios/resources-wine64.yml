@@ -1,0 +1,7 @@
+# Keep the Wine64 runtime and its nested dxmt-x64 directory intact.
+targets:
+  BoxedVN:
+    sources:
+      - path: app/Bundled/boxedwine64-runtime
+        type: folder
+        buildPhase: resources

@@ -40,6 +40,29 @@
 #import "BVNGuestOverlay.h"
 
 #include "BVNRuntime.h"
+#include "boxedpen.h"
+#include "BVNCanvasPan.h"
+#include "BVNTabletContact.h"
+
+static void sendTabletContact(const BoxedPen& packet, int x, int y, int phase,
+                              std::uint32_t estimate) {
+    boxedPen.push(packet, estimate);
+    // Win32 controls still need the ordinary mouse stream.
+    BVNGuestControlsSendPointer(x, y, phase);
+}
+
+static std::uint32_t tabletTime(NSTimeInterval uptime) {
+    return static_cast<std::uint32_t>(static_cast<std::uint64_t>(uptime * 1000));
+}
+
+static bool tabletEnabled;
+static bool drawingGestures;
+
+extern "C" void BVNConfigurePen(bool enabled, bool gestures) {
+    boxedPen.reset();
+    tabletEnabled = enabled;
+    drawingGestures = enabled && gestures;
+}
 
 #include <atomic>
 #include <mutex>
@@ -287,7 +310,12 @@ static NSString* const kBVNPerformanceFrameTimeKey =
 static NSString* const kBVNPerformanceBatteryKey =
     @"BoxedVN.performance.battery";
 
-@interface BVNGuestOverlayView : UIView
+@interface BVNGuestOverlayView : UIView <UIPencilInteractionDelegate> {
+    BVNCanvasPan<BVNGuestControlsSendKey, BVNGuestControlsSendPointer> _canvasPan;
+    BVNTabletContact<sendTabletContact> _tabletContact;
+}
+@property(nonatomic, readonly) BOOL penDown;
+- (CGPoint)drawingPoint:(UIGestureRecognizer*)gesture;
 
 // Called from the live-view control bar's pointer toggle (extern C below).
 - (void)setPointerMode:(NSInteger)mode;
@@ -420,6 +448,7 @@ static NSString* const kBVNPerformanceBatteryKey =
 - (void)setKeyboardVisible:(BOOL)visible;
 - (void)updateKeyboardPlacement;
 - (void)dismissKeyboardForTeardown;
+- (void)prepareForTeardown;
 - (void)reportKeyboardVisibility;
 
 // Re-reads every pointer default into the in-guest panel's own controls and
@@ -1414,7 +1443,31 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
     rightClick.cancelsTouchesInView = NO;
     rightClick.delaysTouchesBegan = NO;
     rightClick.delaysTouchesEnded = NO;
+    rightClick.allowedTouchTypes = @[@(UITouchTypeDirect)];
     [self addGestureRecognizer:rightClick];
+
+    UIPencilInteraction* pencil = [[UIPencilInteraction alloc] init];
+    pencil.delegate = self;
+    [self addInteraction:pencil];
+    UIHoverGestureRecognizer* hover = [[UIHoverGestureRecognizer alloc]
+        initWithTarget:self action:@selector(hoverPen:)];
+    hover.allowedTouchTypes = @[@(UITouchTypePencil)];
+    [self addGestureRecognizer:hover];
+    if (drawingGestures) {
+        UITapGestureRecognizer* redo = [[UITapGestureRecognizer alloc]
+            initWithTarget:self action:@selector(historyTap:)];
+        redo.numberOfTouchesRequired = 3;
+        UIPanGestureRecognizer* pan = [[UIPanGestureRecognizer alloc]
+            initWithTarget:self action:@selector(panCanvas:)];
+        pan.minimumNumberOfTouches = pan.maximumNumberOfTouches = 2;
+        UIPinchGestureRecognizer* pinch = [[UIPinchGestureRecognizer alloc]
+            initWithTarget:self action:@selector(zoomCanvas:)];
+        for (UIGestureRecognizer* g in @[redo, pan, pinch]) {
+            g.allowedTouchTypes = @[@(UITouchTypeDirect)];
+            [self addGestureRecognizer:g];
+        }
+        [rightClick requireGestureRecognizerToFail:redo];
+    }
 
     UIView* scrim = [[UIView alloc] initWithFrame:self.bounds];
     scrim.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.25];
@@ -1819,7 +1872,128 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
     self.guestTouch = nil;
 }
 
+- (BOOL)penDown {
+    return _tabletContact.active();
+}
+
+- (void)samplePen:(UITouch*)touch owner:(std::uintptr_t)owner phase:(int)phase {
+    const auto ms = tabletTime(touch.timestamp);
+    CGFloat width, height;
+    if (![self guestSizeWidth:&width height:&height] || width < 2 || height < 2) {
+        // A release still has to reach both streams if the presentation was
+        // detached before UIKit canceled the touch.
+        if (phase == 2) _tabletContact.finish(owner, ms);
+        return;
+    }
+    CGPoint point = [self guestPointForTouch:touch];
+    point.x = MIN(width - 1, MAX(0, point.x));
+    point.y = MIN(height - 1, MAX(0, point.y));
+    CGFloat force = touch.maximumPossibleForce > 0 ? touch.force / touch.maximumPossibleForce : 0;
+    CGFloat angle = [touch azimuthAngleInView:BVNGuestPresentationView() ?: self];
+    BoxedPen p{};
+    p.ms = ms;
+    p.x = (uint32_t)lround(point.x * 65535 / (width - 1));
+    p.y = (uint32_t)lround(point.y * 65535 / (height - 1));
+    p.pressure = (uint32_t)lround(MIN(1, MAX(0, force)) * 4095);
+    p.tool = 1;
+    p.altitude = (int32_t)lround(touch.altitudeAngle * 1800 / M_PI);
+    p.azimuth = (3600 + (int32_t)lround(angle * 1800 / M_PI)) % 3600;
+    uint32_t estimate = (touch.estimatedPropertiesExpectingUpdates & UITouchPropertyForce)
+        ? touch.estimationUpdateIndex.unsignedIntValue : 0;
+    _tabletContact.sample(owner, p, (int)lround(point.x), (int)lround(point.y), phase, estimate);
+}
+
+- (void)touchesEstimatedPropertiesUpdated:(NSSet<UITouch*>*)touches {
+    for (UITouch* touch in touches) {
+        if (touch.type != UITouchTypePencil || touch.maximumPossibleForce <= 0 ||
+            (touch.estimatedProperties & UITouchPropertyForce)) continue;
+        CGFloat force = MIN(1, MAX(0, touch.force / touch.maximumPossibleForce));
+        boxedPen.correct(touch.estimationUpdateIndex.unsignedIntValue,
+                         (uint32_t)lround(force * 4095));
+    }
+}
+
+- (BOOL)handlePen:(NSSet<UITouch*>*)touches event:(UIEvent*)event phase:(int)phase {
+    if (!tabletEnabled) return NO;
+    BOOL sawPencil = NO;
+    for (UITouch* touch in touches) {
+        if (touch.type != UITouchTypePencil) continue;
+        sawPencil = YES;
+        const auto owner = reinterpret_cast<std::uintptr_t>((__bridge void*)touch);
+        if (self.menuOpen ||
+            (phase == 1 ? _tabletContact.active() : !_tabletContact.owns(owner))) continue;
+        // Release the pan before sending Pencil-down, not at a delayed
+        // pan cancellation that would release the Pencil's button instead.
+        if (phase == 1) _canvasPan.finish();
+        NSArray<UITouch*>* samples = phase == 0 ? [event coalescedTouchesForTouch:touch] : nil;
+        if (samples.count) {
+            for (UITouch* sample in samples) [self samplePen:sample owner:owner phase:phase];
+        } else {
+            [self samplePen:touch owner:owner phase:phase];
+        }
+        return YES;
+    }
+    // In drawing mode fingers belong to gestures, including during a stroke.
+    return sawPencil || (drawingGestures && touches.anyObject.type == UITouchTypeDirect);
+}
+
+- (void)pencilInteractionDidTap:(UIPencilInteraction*)interaction {
+    if (tabletEnabled && !self.penDown) BVNGuestControlsTapKeyNamed("E");
+}
+
+- (void)hoverPen:(UIHoverGestureRecognizer*)gesture {
+    if (!tabletEnabled || self.penDown || _canvasPan.active() ||
+        gesture.state != UIGestureRecognizerStateChanged) return;
+    CGPoint point = [self drawingPoint:gesture];
+    BVNGuestControlsSendPointer((int)point.x, (int)point.y, 0);
+}
+
+- (CGPoint)drawingPoint:(UIGestureRecognizer*)gesture {
+    UIView* view = BVNGuestPresentationView();
+    if (view) return [gesture locationInView:view];
+    CGPoint p = [gesture locationInView:self];
+    float x=0, y=0;
+    BVNGuestControlsMapSoftwarePoint(p.x, p.y, &x, &y);
+    return CGPointMake(x,y);
+}
+
+- (void)panCanvas:(UIPanGestureRecognizer*)gesture {
+    if (!drawingGestures || self.penDown || self.menuOpen ||
+        gesture.state == UIGestureRecognizerStateEnded ||
+        gesture.state == UIGestureRecognizerStateCancelled ||
+        gesture.state == UIGestureRecognizerStateFailed) {
+        _canvasPan.finish();
+        return;
+    }
+    CGPoint point = [self drawingPoint:gesture];
+    if (gesture.state == UIGestureRecognizerStateBegan) {
+        _canvasPan.begin(BVNGuestControlsScancodeForName("Space"),
+                         (int)lround(point.x), (int)lround(point.y));
+    } else if (gesture.state == UIGestureRecognizerStateChanged) {
+        _canvasPan.move((int)lround(point.x), (int)lround(point.y));
+    }
+}
+
+- (void)zoomCanvas:(UIPinchGestureRecognizer*)gesture {
+    if (!drawingGestures || self.penDown || self.menuOpen) return;
+    if (gesture.scale > 1.15 || gesture.scale < 0.87) {
+        BVNGuestControlsTapKeyNamed(gesture.scale > 1 ? "Keypad +" : "Keypad -");
+        gesture.scale = 1;
+    }
+}
+
+- (void)historyTap:(UITapGestureRecognizer*)gesture {
+    if (!drawingGestures || self.penDown || self.menuOpen) return;
+    uint32_t ctrl = BVNGuestControlsScancodeForName("Left Ctrl");
+    uint32_t key = BVNGuestControlsScancodeForName(gesture.numberOfTouchesRequired == 2 ? "Z" : "Y");
+    BVNGuestControlsSendKey(ctrl, true);
+    BVNGuestControlsSendKey(key, true);
+    BVNGuestControlsSendKey(key, false);
+    BVNGuestControlsSendKey(ctrl, false);
+}
+
 - (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+    if ([self handlePen:touches event:event phase:1]) return;
     if (self.guestTouch != nil) {
         // A second finger is for the right-click gesture, not a second cursor.
         return;
@@ -1871,6 +2045,7 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
 }
 
 - (void)touchesMoved:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+    if ([self handlePen:touches event:event phase:0]) return;
     UITouch* touch = [self guestTouchIn:touches];
     if (touch == nil) {
         return;
@@ -1967,6 +2142,7 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
 }
 
 - (void)touchesEnded:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+    if ([self handlePen:touches event:event phase:2]) return;
     UITouch* touch = [self guestTouchIn:touches];
     if (touch == nil) {
         return;
@@ -2010,6 +2186,7 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
 }
 
 - (void)touchesCancelled:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+    if ([self handlePen:touches event:event phase:2]) return;
     UITouch* touch = [self guestTouchIn:touches];
     if (touch == nil) {
         return;
@@ -2668,6 +2845,10 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
 }
 
 - (void)handleTwoFingerTap:(UITapGestureRecognizer*)recognizer {
+    if (drawingGestures) {
+        [self historyTap:recognizer];
+        return;
+    }
     if (self.menuOpen || !self.keyboardPanel.hidden) {
         // The overlay's own UI is up; a two-finger tap there is not aimed at
         // the game.
@@ -2703,6 +2884,10 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
 
 - (void)toggleMenu {
     self.menuOpen = !self.menuOpen;
+    if (self.menuOpen) {
+        _tabletContact.finish(tabletTime(NSProcessInfo.processInfo.systemUptime));
+        _canvasPan.finish();
+    }
     if (!self.menuOpen) {
         self.confirmingQuit = NO;
         self.pointerSettingsOpen = NO;
@@ -2933,9 +3118,15 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
     [self reportKeyboardVisibility];
 }
 
-// Called when the overlay itself is going away. Hiding is not enough: a sheet
-// lives on the library window, which outlives both the overlay and the guest,
-// and an abandoned one would sit over the page for the rest of the app's life.
+- (void)prepareForTeardown {
+    // Rebuilding the overlay can remove the touch responder before it
+    // receives touchesCancelled. Release at the last valid guest point.
+    _tabletContact.finish(tabletTime(NSProcessInfo.processInfo.systemUptime));
+    [self dismissKeyboardForTeardown];
+}
+
+// The keyboard can live on the library window and must not outlive its
+// presentation. This helper does not tear down the drawing responder.
 - (void)dismissKeyboardForTeardown {
     [self releaseHeldKeys];
     self.keyboardPanel.hidden = YES;
@@ -3108,6 +3299,7 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
 }
 
 - (void)releaseHeldKeys {
+    _canvasPan.finish();
     [self cancelTrackpadGesture];
     for (NSArray<BVNOverlayKey*>* row in self.keyRows) {
         for (BVNOverlayKey* key in row) {
@@ -3277,9 +3469,12 @@ extern "C" void BVNGuestOverlayApplyPendingState(void) {
     }
 }
 
-extern "C" uint64_t mythic_get_present_count(void) __attribute__((weak));
+#if defined(BOXEDWINE_DXMT_NATIVE)
+extern "C" uint64_t mythic_get_present_count(void) __attribute__((weak_import));
+#endif
 
 extern "C" uint64_t BVNGuestPresentedFrameCount(void) {
+#if defined(BOXEDWINE_DXMT_NATIVE)
     // DXMT's counter counts every guest present, including frames its
     // mailbox mode drops; that is the rate the readout should show.
     if (mythic_get_present_count != nullptr) {
@@ -3288,6 +3483,7 @@ extern "C" uint64_t BVNGuestPresentedFrameCount(void) {
             return guestPresents;
         }
     }
+#endif
     return gPerformancePresentedFrames.load(std::memory_order_relaxed);
 }
 
@@ -3444,8 +3640,7 @@ extern "C" void BVNGuestOverlayGeometryDidChange(void) {
     oldOverlay.performanceTimer = nil;
     // Takes the keyboard off the library window if it was a sheet there; the
     // rebuilt overlay puts its own back up below.
-    [oldOverlay dismissKeyboardForTeardown];
-    [oldOverlay releaseHeldKeys];
+    [oldOverlay prepareForTeardown];
     [oldOverlay removeFromSuperview];
     gOverlay = nil;
     BVNGuestOverlayInstall();
@@ -3484,8 +3679,7 @@ extern "C" void BVNGuestOverlayRemove(void) {
     }
     [gOverlay.performanceTimer invalidate];
     gOverlay.performanceTimer = nil;
-    [gOverlay dismissKeyboardForTeardown];
-    [gOverlay releaseHeldKeys];
+    [gOverlay prepareForTeardown];
     [gOverlay removeFromSuperview];
     gOverlay = nil;
     BVNLogWrite(BVNLogLevelInfo, "frontend", "Guest overlay removed.");

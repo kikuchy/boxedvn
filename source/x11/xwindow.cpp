@@ -1218,17 +1218,40 @@ int XWindow::configure(U32 mask, XWindowChanges* changes) {
 	if (mask & CWBorderWidth) {
 		border_width = changes->border_width;
 	}
-	if (mask & CWSibling) {
-		kpanic("XReconfigureWMWindow CWSibling not handled");
-	}
-	if (mask & CWStackMode) {
-		if (parent) {
-			BOXEDWINE_CRITICAL_SECTION_WITH_MUTEX(parent->childrenMutex);
-			int index = vectorIndexOf(parent->zchildren, shared_from_this());
-			if (index >= 0 && index < (int)parent->zchildren.size() - 1) {
-				parent->zchildren.erase(parent->zchildren.begin() + index);
-				parent->zchildren.push_back(shared_from_this());
-			}
+	if ((mask & CWSibling) && !(mask & CWStackMode)) return BadMatch;
+	if ((mask & CWStackMode) && parent) {
+		BOXEDWINE_CRITICAL_SECTION_WITH_MUTEX(parent->childrenMutex);
+		auto& stack = parent->zchildren;
+		auto self = shared_from_this();
+		auto it = std::find(stack.begin(), stack.end(), self);
+		if (it == stack.end()) return BadWindow;
+		auto sibling = stack.end();
+		if (mask & CWSibling) {
+			sibling = std::find_if(stack.begin(), stack.end(),
+				[changes](const XWindowPtr& child) { return child->id == changes->sibling; });
+			if (sibling == stack.end() || sibling == it) return BadMatch;
+		}
+		// Stacking order runs from bottom to top. Conditional requests
+		// consider only mapped, intersecting siblings.
+		auto overlaps = [&](const XWindowPtr& other) {
+			return mapped() && other->mapped() &&
+				(sibling == stack.end() || *sibling == other) &&
+				(S64)left < (S64)other->left + other->width() &&
+				(S64)top < (S64)other->top + other->height() &&
+				(S64)left + width > other->left && (S64)top + height > other->top;
+		};
+		int mode = changes->stack_mode;
+		if (mode < 0 || mode > 4) return BadValue;
+		if (mode >= 2) {
+			if (mode != 3 && std::any_of(it + 1, stack.end(), overlaps)) mode = 0;
+			else if (mode != 2 && std::any_of(stack.begin(), it, overlaps)) mode = 1;
+			sibling = stack.end();
+		}
+		if (mode <= 1) {
+			auto dest = sibling == stack.end() ? (mode ? stack.begin() : stack.end())
+				: sibling + (mode == 0);
+			if (dest > it) std::rotate(it, it + 1, dest);
+			else if (dest < it) std::rotate(dest, it, it + 1);
 		}
 	}
 	if (sizeChanged) {
@@ -1285,30 +1308,31 @@ U32 XWindow::WM_TRANSIENT_FOR() {
 XWindowPtr XWindow::getWindowFromPoint(S32 screenX, S32 screenY) {
 	XWindowPtr result;
 
+	// Keep the same stacking as drawing, including pop-ups visited through a
+	// logical WM_TRANSIENT_FOR owner. That owner is not their X11 parent and
+	// does not grant them input outside their own bounds.
 	iterateMappedChildrenFrontToBack([screenX, screenY, &result](const XWindowPtr& child) {
-		if (!child->isMapped) {
-			return true;
-		}
-		S32 x = screenX;
-		S32 y = screenY;
+		result = child->getWindowFromPoint(screenX, screenY);
+		return !result;
+	}, true);
 
-		child->parent->screenToWindow(x, y);
-		
-		bool inChild = x >= child->left && x < child->left + (S32)child->width() && y >= child->top && y < child->top + (S32)child->height();
-		XWindowPtr found = child->getWindowFromPoint(screenX, screenY);
-		if (found && (inChild || found->isTransient())) {
-			result = found;
-			return false;
-		}
-		if ((inChild || child->isTransient())) {
-			result = child;
-			return false;
-		}
-
-		return true;
-		}, true);
 	if (result) {
 		return result;
+	}
+
+	// Check the actual X11 parent chain: ordinary children are clipped by
+	// their parent, but a root-parented dialog can extend beyond its owner.
+	// Keep the root fallback expected by XQueryPointer and the server cursor.
+	if (parent) {
+		screenToWindow(screenX, screenY);
+		for (XWindow* window = this; window; window = window->parent.get()) {
+			if (!window->isMapped || screenX < 0 || screenY < 0 ||
+			    (U32)screenX >= window->width() || (U32)screenY >= window->height()) {
+				return nullptr;
+			}
+			screenX += window->left;
+			screenY += window->top;
+		}
 	}
 	return shared_from_this();
 }

@@ -44,7 +44,7 @@ endif()
 
 # Mirrors the JIT configuration of boxedwine_core so
 # boxedwineX86Capabilities() reports what was actually built.
-if(BOXEDVN_TARGET_IOS)
+if(BOXEDVN_TARGET_IOS AND NOT BOXEDVN_INTERPRETER)
     target_compile_definitions(boxedvn_support PRIVATE BOXEDWINE_JIT)
 endif()
 

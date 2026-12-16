@@ -782,7 +782,8 @@ enum Session {
         // Guest directory the DXMT modules are staged in. Nil takes them from
         // workingDirectory, which is right only when the program being run is
         // the one staged beside them.
-        dxmtModuleDirectory: String? = nil
+        dxmtModuleDirectory: String? = nil,
+        profile: AppProfile = AppProfile()
     ) throws {
         var errorBuffer = [CChar](repeating: 0, count: 1024)
 
@@ -850,6 +851,9 @@ enum Session {
                                         request.width = width
                                         request.height = height
                                         request.bitsPerPixel = 32
+                                        request.allowInternet = profile.network
+                                        request.tabletEnabled = profile.tablet
+                                        request.drawingGestures = profile.gestures
                                         request.soundEnabled = soundEnabled
                                         request.runThroughWine = runThroughWine
                                         request.useFEX64 = useFEX64

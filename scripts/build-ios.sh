@@ -10,6 +10,8 @@
 #                        [--skip-dependencies]
 #                        [--no-bundled-rootfs]
 #                        [--enable-fex64]
+#                        [--require-tablet]
+#                        [--preflight]
 #                        [--wine64-runtime DIR|ARCHIVE.zip]
 #                        [--wine64-runtime-manifest FILE]
 #                        [--x64-graphics-runtime DIR]
@@ -19,10 +21,9 @@
 # small IPA for fast sign/install iterations.  The app then asks the user to
 # import a runtime ZIP once; that imported copy persists across reinstalls.
 #
-# Two stages:
-#   1. CMake builds every C/C++/Objective-C++ target into one static archive.
-#   2. XcodeGen regenerates the application project and xcodebuild links the
-#      Swift shell against that archive.
+# --preflight builds the WinTab driver if the compiler is available, prepares
+# dependencies, checks the generated Xcode project and configures CMake. It
+# does not build/link BoxedVN, sign it or produce an IPA.
 #
 # Code signing is off by default so the same command works on a CI runner with
 # no Apple ID.  Pass --sign to let Xcode sign with whatever identity is
@@ -37,13 +38,15 @@ SIGN=0
 SKIP_DEPENDENCIES=0
 NO_BUNDLED_ROOTFS=0
 ENABLE_FEX64=0
+REQUIRE_TABLET=0
+PREFLIGHT=0
 WINE64_RUNTIME_INPUT=""
 WINE64_RUNTIME_MANIFEST=""
 X64_GRAPHICS_RUNTIME_INPUT=""
 DXMT_NATIVE_ARCHIVE=""
 
 usage() {
-    sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [[ $# -gt 0 ]]; do
@@ -56,6 +59,8 @@ while [[ $# -gt 0 ]]; do
         --skip-dependencies) SKIP_DEPENDENCIES=1; shift ;;
         --no-bundled-rootfs) NO_BUNDLED_ROOTFS=1; shift ;;
         --enable-fex64) ENABLE_FEX64=1; shift ;;
+        --require-tablet) REQUIRE_TABLET=1; shift ;;
+        --preflight)     PREFLIGHT=1; shift ;;
         --wine64-runtime) [[ $# -ge 2 ]] || die "--wine64-runtime needs a value"
                            WINE64_RUNTIME_INPUT="$2"; shift 2 ;;
         --wine64-runtime-manifest) [[ $# -ge 2 ]] || die "--wine64-runtime-manifest needs a value"
@@ -120,6 +125,10 @@ require_command cmake "Install with 'brew install cmake'."
 require_command ninja "Install with 'brew install ninja'."
 require_command xcodebuild "Install Xcode from the App Store."
 require_command xcrun
+if [[ ${REQUIRE_TABLET} -eq 1 ]]; then
+    require_command "${MINGW_CC:-i686-w64-mingw32-gcc}" \
+        "Install an IA-32 MinGW compiler (brew install mingw-w64), or set MINGW_CC."
+fi
 
 require_file "${BOXEDVN_ROOT}/CMakeLists.txt" \
     "Run this from a complete clone of the repository."
@@ -158,7 +167,7 @@ require_file "${MOLTENVK_ROOT}/MoltenVK/static/MoltenVK.xcframework/ios-arm64/li
     || die "XcodeGen is missing at '${XCODEGEN}'. Run scripts/fetch-dependencies.sh."
 
 # ---------------------------------------------------------------------------
-# 2. CMake: the emulator, the support library and the bridge
+# 2. Native configuration and WinTab input
 # ---------------------------------------------------------------------------
 CMAKE_BUILD_DIR="${OUTPUT_DIR}/cmake"
 
@@ -168,6 +177,12 @@ cmake_options=(
     -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0
     -DCMAKE_OSX_SYSROOT=iphoneos
     -DCMAKE_BUILD_TYPE="${CONFIGURATION}"
+    -DBOXEDVN_INTERPRETER=ON
+    -DBOXEDVN_ENABLE_FEX64=OFF
+    -DBOXEDVN_ENABLE_GUEST_X64=OFF
+    # The output directory can be reused after a DXMT/FEX build. Pass
+    # the empty value too; omission would reuse the previous CMake cache.
+    -DBOXEDVN_DXMT_NATIVE_ARCHIVE="${DXMT_NATIVE_ARCHIVE}"
     -DBOXEDVN_BUILD_TESTS=OFF
     -DBOXEDVN_SDL2_ROOT="${SDL2_PREFIX}"
     -DBOXEDVN_MOLTENVK_ROOT="${MOLTENVK_ROOT}"
@@ -183,12 +198,10 @@ if [[ ${ENABLE_FEX64} -eq 1 ]]; then
         exit 1
     }
     cmake_options+=(
+        -DBOXEDVN_INTERPRETER=OFF
         -DBOXEDVN_ENABLE_FEX64=ON
         -DBOXEDVN_ENABLE_GUEST_X64=ON
         -DBOXEDVN_FEX64_ROOT="${FEX64_PREFIX}"
-    )
-    [[ -n "${DXMT_NATIVE_ARCHIVE}" ]] && cmake_options+=(
-        -DBOXEDVN_DXMT_NATIVE_ARCHIVE="${DXMT_NATIVE_ARCHIVE}"
     )
     log "Optional BoxedWine x86-64 guest ABI and FEX translator enabled"
 fi
@@ -207,27 +220,16 @@ if [[ -n "${WINE64_RUNTIME_INPUT}" ]]; then
     ok "Wine64 layers validated; they will be staged as optional app resources"
 fi
 
-log "Configuring the native build (${CONFIGURATION})"
-cmake -S "${BOXEDVN_ROOT}" -B "${CMAKE_BUILD_DIR}" -G Ninja \
-    "${cmake_options[@]}" \
-    || die "CMake configure failed."
-
-log "Building the native targets"
-cmake --build "${CMAKE_BUILD_DIR}" --parallel "$(sysctl -n hw.ncpu)" \
-    || die "CMake build failed."
-
-MERGED_LIBRARY="${CMAKE_BUILD_DIR}/libboxedvn.a"
-require_file "${MERGED_LIBRARY}" \
-    "The merged static library was not produced; check the build log above."
-
-if ! lipo -info "${MERGED_LIBRARY}" | grep -q arm64; then
-    die "'${MERGED_LIBRARY}' does not contain an arm64 slice:
-$(lipo -info "${MERGED_LIBRARY}")"
+if command -v "${MINGW_CC:-i686-w64-mingw32-gcc}" >/dev/null; then
+    "${BOXEDVN_ROOT}/scripts/build-tablet.sh"
 fi
-ok "libboxedvn.a: $(lipo -info "${MERGED_LIBRARY}")"
+if [[ ${REQUIRE_TABLET} -eq 1 ]]; then
+    require_file "${BOXEDVN_ROOT}/build/tablet/wintab32.dll" \
+        "The required WinTab driver was not produced."
+fi
 
 # ---------------------------------------------------------------------------
-# 3. XcodeGen + xcodebuild: the Swift application shell
+# 3. Generate and verify the Swift application project
 # ---------------------------------------------------------------------------
 # ios/app/Bundled is an optional resource directory, so a slim build only has
 # to make the archive invisible for the duration of the build. The app already
@@ -318,8 +320,58 @@ fi
 log "Generating the application project"
 (
     cd "${BOXEDVN_ROOT}/ios"
+    BVN_INCLUDE_WINE64=false
+    BVN_INCLUDE_DXVK=false
+    BVN_INCLUDE_TABLET=false
+    if [[ -d app/Bundled/boxedwine64-runtime ]]; then BVN_INCLUDE_WINE64=true; fi
+    if [[ -d app/Dxvk ]]; then BVN_INCLUDE_DXVK=true; fi
+    if [[ -f ../build/tablet/wintab32.dll ]]; then BVN_INCLUDE_TABLET=true; fi
+    export BVN_INCLUDE_WINE64 BVN_INCLUDE_DXVK BVN_INCLUDE_TABLET
     "${XCODEGEN}" generate --spec project.yml --project . --quiet
 ) || die "XcodeGen failed."
+
+XCODE_PROJECT="${BOXEDVN_ROOT}/ios/BoxedVN.xcodeproj"
+require_file "${XCODE_PROJECT}/project.pbxproj" "XcodeGen did not produce the app project."
+if [[ ${REQUIRE_TABLET} -eq 1 ]]; then
+    # The generator can succeed even if it omitted an optional resource.
+    # Check the generated phase, not just the input file or file reference.
+    if ! awk '
+        /Begin PBXResourcesBuildPhase section/ { in_phase = 1 }
+        /End PBXResourcesBuildPhase section/ { in_phase = 0 }
+        in_phase && /\/\* wintab32\.dll in Resources \*\// { found = 1 }
+        END { exit(found ? 0 : 1) }
+    ' "${XCODE_PROJECT}/project.pbxproj"; then
+        die "XcodeGen did not add wintab32.dll to the app's Resources phase."
+    fi
+    ok "Generated project includes the required WinTab resource"
+fi
+
+log "Configuring the native build (${CONFIGURATION})"
+cmake -S "${BOXEDVN_ROOT}" -B "${CMAKE_BUILD_DIR}" -G Ninja \
+    "${cmake_options[@]}" \
+    || die "CMake configure failed."
+
+if [[ ${PREFLIGHT} -eq 1 ]]; then
+    ok "Preflight passed; BoxedVN was not built or signed."
+    exit 0
+fi
+
+# ---------------------------------------------------------------------------
+# 4. Build the native archive and link the application
+# ---------------------------------------------------------------------------
+log "Building the native targets"
+cmake --build "${CMAKE_BUILD_DIR}" --parallel "$(sysctl -n hw.ncpu)" \
+    || die "CMake build failed."
+
+MERGED_LIBRARY="${CMAKE_BUILD_DIR}/libboxedvn.a"
+require_file "${MERGED_LIBRARY}" \
+    "The merged static library was not produced; check the build log above."
+
+if ! lipo -info "${MERGED_LIBRARY}" | grep -q arm64; then
+    die "'${MERGED_LIBRARY}' does not contain an arm64 slice:
+$(lipo -info "${MERGED_LIBRARY}")"
+fi
+ok "libboxedvn.a: $(lipo -info "${MERGED_LIBRARY}")"
 
 # Stamp the build with the commit it came from.  A sideloaded IPA has no
 # update channel, so "which build am I running?" is otherwise unanswerable from
@@ -333,9 +385,6 @@ if git -C "${BOXEDVN_ROOT}" rev-parse --git-dir >/dev/null 2>&1; then
     fi
 fi
 log "Build revision: ${BUILD_REVISION}"
-
-XCODE_PROJECT="${BOXEDVN_ROOT}/ios/BoxedVN.xcodeproj"
-[[ -d "${XCODE_PROJECT}" ]] || die "XcodeGen did not produce ${XCODE_PROJECT}."
 
 DERIVED_DATA="${OUTPUT_DIR}/DerivedData"
 BUILD_LOG="${OUTPUT_DIR}/xcodebuild.log"
@@ -390,8 +439,14 @@ fi
 
 ok "Built ${APP_PATH}"
 
+if [[ ${REQUIRE_TABLET} -eq 1 ]]; then
+    require_file "${APP_PATH}/wintab32.dll" "The required WinTab driver was not bundled."
+    cmp "${BOXEDVN_ROOT}/build/tablet/wintab32.dll" "${APP_PATH}/wintab32.dll" \
+        || die "The bundled WinTab driver differs from the one built for this app."
+fi
+
 # ---------------------------------------------------------------------------
-# 4. Validate the product before anyone tries to install it
+# 5. Validate the product before anyone tries to install it
 # ---------------------------------------------------------------------------
 if [[ -n "${DXMT_NATIVE_ARCHIVE}" ]]; then
     export BOXEDVN_REQUIRE_DXMT_NATIVE=1

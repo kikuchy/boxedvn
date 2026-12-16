@@ -942,14 +942,20 @@ static int BVNGuestFrameRateLimitForMode(int mode) {
 // the panel, 2 is a mailbox: the guest runs unthrottled, a drawable is
 // acquired at most every 18 ms, other frames are dropped, and its present
 // counter counts every guest present so the readout shows the guest rate.
-extern "C" void mythic_set_vsync_locked(int mode) __attribute__((weak));
+#if defined(BOXEDWINE_DXMT_NATIVE)
+extern "C" void mythic_set_vsync_locked(int mode) __attribute__((weak_import));
+#endif
 
 static void BVNApplyDXMTPresentMode(int mode) {
+#if defined(BOXEDWINE_DXMT_NATIVE)
     if (mythic_set_vsync_locked == nullptr) {
         return;
     }
     const int dxmtMode = mode == 0 ? 2 : mode == 1 ? 1 : 0;
     mythic_set_vsync_locked(dxmtMode);
+#else
+    (void)mode;
+#endif
 }
 
 extern "C" int BVNGuestFrameRateMode(void) {

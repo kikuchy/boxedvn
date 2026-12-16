@@ -16,6 +16,9 @@
  *  Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  */
 
+#ifdef BOXEDWIN_TEST_INPUT
+#include "../../tools/boxedwin/guestexit.h"
+#endif
 #include "boxedwine.h"
 
 #if defined(__APPLE__)
@@ -2128,6 +2131,12 @@ U32 KProcess::execve(KThread* thread, BString path, std::vector<BString>& args, 
 
     // reset memory must come after we grab the args and env
     this->heap.freeAll(this->memory);
+    // A vfork child registered its CPU in the parent's decoded-op cache.
+    // Unregister while both still share the same data. After exec the
+    // thread reset and final cleanup only see the child's new cache.
+    if (cloneVM) {
+        this->memory->threadCleanup(thread->id);
+    }
     this->memory->execvReset(cloneVM);
     cloneVM = false;
 
@@ -2719,6 +2728,7 @@ U32 KProcess::getrusuage(KThread* thread, U32 who, U32 usage) {
     U32 kernelMicroSeconds = 0;
 
     if (who==0) { // RUSAGE_SELF
+#if defined(BOXEDWINE_IOS) && defined(BOXEDWINE_MULTI_THREADED)
         // Served from a per-thread cache for a millisecond at a time. Wine
         // worker pools use this call as a spin-loop clock - measured at 37,000
         // calls a second on device - and the uncached path takes threadsMutex
@@ -2732,6 +2742,7 @@ U32 KProcess::getrusuage(KThread* thread, U32 who, U32 usage) {
             kernelSeconds = thread->cachedSelfKernelSeconds;
             kernelMicroSeconds = thread->cachedSelfKernelMicroSeconds;
         } else {
+#endif
             {
                 BOXEDWINE_CRITICAL_SECTION_WITH_MUTEX(threadsMutex);
                 for (auto& t : this->threads ) {
@@ -2743,6 +2754,7 @@ U32 KProcess::getrusuage(KThread* thread, U32 who, U32 usage) {
                     kernelMicroSeconds += (U32)(otherThread->kernelTime % 1000000l);
                 }
             }
+#if defined(BOXEDWINE_IOS) && defined(BOXEDWINE_MULTI_THREADED)
             thread->cachedSelfRusageMicroseconds = now;
             thread->cachedSelfUserSeconds = userSeconds;
             thread->cachedSelfUserMicroSeconds = userMicroSeconds;
@@ -2750,6 +2762,7 @@ U32 KProcess::getrusuage(KThread* thread, U32 who, U32 usage) {
             thread->cachedSelfKernelMicroSeconds = kernelMicroSeconds;
             thread->hasCachedSelfRusage = true;
         }
+#endif
     } else if ((S32)who < 0) { // RUSAGE_CHILDREN
         klog("getrusuage: RUSAGE_CHILDREN not implemented");
     } else { // RUSAGE_THREAD
@@ -3384,6 +3397,9 @@ U32 KProcess::exitgroup(KThread* thread, U32 code) {
     }
     this->cleanupProcess(); // release RAM, sockets, etc now.  No reason to wait to do that until waitpid is called
     this->exitCode = code;
+#ifdef BOXEDWIN_TEST_INPUT
+    boxedwin_test::recordExit(id, code);
+#endif
 
     {
         BOXEDWINE_CRITICAL_SECTION_WITH_CONDITION(this->exitOrExecCond);
@@ -4134,39 +4150,52 @@ void KProcess::writeStatX(KMemory* memory, U32 buf, U32 id, U32 rdev, U32 hardLi
 }
 U32 KProcess::statx(FD dirfd, BString path, U32 flags, U32 mask, U32 buf) {
     BString dir;
-    U32 result = 0;
+    std::shared_ptr<FsNode> node;
+    std::shared_ptr<KFile> file;
 
-    if (path.startsWith("/") || (flags & K_AT_EMPTY_PATH)) {
-        result = getCurrentDirectoryFromDirFD(dirfd, dir);
-        if (result == 0 && (flags & K_AT_EMPTY_PATH)) {
+    if (path.isEmpty() && !(flags & K_AT_EMPTY_PATH)) {
+        return -K_ENOENT;
+    }
+
+    if (path.isEmpty() && dirfd != -100) { // AT_EMPTY_PATH on an open descriptor
+        KFileDescriptorPtr fd = this->getFileDescriptor(dirfd);
+        if (!fd) {
+            return -K_EBADF;
+        }
+        if (fd->kobject->type == KTYPE_UNIX_SOCKET) {
+            std::shared_ptr<KUnixSocketObject> s = std::dynamic_pointer_cast<KUnixSocketObject>(fd->kobject);
+            U64 t = s->lastModifiedTime;
+            U32 seconds = (U32)(t / 1000);
+            U32 n = (U32)(t % 1000) * 1000000;
+            writeStatX(memory, buf, (s->node ? s->node->id : 0), (s->node ? s->node->rdev : 0), 1, userId, groupId, K_S_IFSOCK | K__S_IWRITE | K__S_IREAD, 0, seconds, n, seconds, n, seconds, n);
+            return 0;
+        }
+        if (fd->kobject->type != KTYPE_FILE) {
+            return -K_ENOTDIR;
+        }
+        // An open file remains valid after unlink or replacement of its pathname.
+        file = std::dynamic_pointer_cast<KFile>(fd->kobject);
+        node = file->openFile->node;
+    } else {
+        if (!path.startsWith("/")) {
+            U32 result = getCurrentDirectoryFromDirFD(dirfd, dir);
+            if (result) {
+                return result;
+            }
+        }
+        if (path.isEmpty()) { // AT_EMPTY_PATH with AT_FDCWD
             path = dir;
             dir = BString::empty;
         }
-    } else if (!path.startsWith("/")) {
-        result = getCurrentDirectoryFromDirFD(dirfd, dir);
-    }
-    if (result) {
-        if ((S32)result == -K_ENOTDIR) {
-            KFileDescriptorPtr fd = this->getFileDescriptor(dirfd);
-            if (fd->kobject->type == KTYPE_UNIX_SOCKET) {
-                std::shared_ptr<KUnixSocketObject> s = std::dynamic_pointer_cast<KUnixSocketObject>(fd->kobject);
-                U64 t = s->lastModifiedTime;
-                U32 seconds = (U32)(t / 1000);
-                U32 n = (U32)(t % 1000) * 1000000;
-                writeStatX(memory, buf, (s->node ? s->node->id : 0), (s->node ? s->node->rdev : 0), 1, userId, groupId, K_S_IFSOCK | K__S_IWRITE | K__S_IREAD, 0, seconds, n, seconds, n, seconds, n);
-                return 0;
-            }
+        FsPathLookupOptions options;
+        options.followFinalSymlink = (flags & 0x100) == 0;
+        FsPathResult resolution = Fs::resolvePath(dir, path, options);
+        if (resolution.error) {
+            return resolution.error;
         }
-        return result;
-    }        
-    FsPathLookupOptions options;
-    options.followFinalSymlink = (flags & 0x100) == 0;
-    FsPathResult resolution = Fs::resolvePath(dir, path, options);
-    if (resolution.error) {
-        return resolution.error;
+        node = resolution.node;
     }
-    std::shared_ptr<FsNode> node = resolution.node;
-    U64 len = node->length();
+    U64 len = file ? file->length() : node->length();
     U32 mode = node->getMode();
     if (node->isLink()) {
         mode |= K__S_IFLNK;
@@ -4760,6 +4789,7 @@ static NativeThreadSample sampleNativeThread(KThread* thread) {
 static void describeNativePc(KProcess* process, uint64_t pc, char* out,
                              size_t outSize) {
     out[0] = '\0';
+#ifdef BOXEDWINE_HOST_EXCEPTIONS
     if (!pc || !process || !process->memory) {
         return;
     }
@@ -4781,6 +4811,12 @@ static void describeNativePc(KProcess* process, uint64_t pc, char* out,
     }
     snprintf(out, outSize, " mappedGuest=%08X %s+%08X", guestEip,
              module.length() ? module.c_str() : "unknown", moduleEip);
+#else
+    // Interpreter-only builds have no native-to-guest JIT address table.
+    (void)process;
+    (void)pc;
+    (void)outSize;
+#endif
 }
 #endif
 

@@ -369,6 +369,9 @@ typedef struct {
     // Emulated colour depth: 16 or 32.  Zero means Boxedwine's default.
     uint32_t bitsPerPixel;
 
+    bool allowInternet;
+    bool tabletEnabled;
+    bool drawingGestures;
     bool soundEnabled;
 
     // Per-game Direct3D translator choice. Automatic is the safe general

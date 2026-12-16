@@ -87,6 +87,15 @@ bool FsZip::init(BString zipPath, BString mount) {
                 unzClose( zipfile );
                 return false;
             }
+            const auto length = file_info.size_filename;
+            if (!length || length >= sizeof(tmp) - 1 ||
+                memchr(tmp + 1, 0, length) || tmp[1] == '/' ||
+                memchr(tmp + 1, '\\', length) || strstr(tmp, "/../") ||
+                (length >= 2 && !strcmp(tmp + length - 2, "/.."))) {
+                delete[] zipInfo;
+                unzClose(zipfile);
+                return false;
+            }
             zipInfo[i].filename = BString::copy(tmp);
             zipInfo[i].offset = unzGetOffset64(this->zipfile);
             zipInfo[i].compressedLength = file_info.compressed_size;
@@ -129,7 +138,11 @@ bool FsZip::init(BString zipPath, BString mount) {
                 zipInfo[i].isLink = true;
                 unzSetOffset64(zipfile, zipInfo[i].offset);
                 unzOpenCurrentFile(zipfile);
-                U32 read = unzReadCurrentFile(this->zipfile, tmp, MAX_FILEPATH_LEN);
+                int read = unzReadCurrentFile(this->zipfile, tmp, sizeof(tmp));
+                if (read < 0 || (size_t)read >= sizeof(tmp)) {
+                    unzCloseCurrentFile(this->zipfile);
+                    continue;
+                }
                 tmp[read] = 0;
                 zipInfo[i].link = BString::copy(tmp);
                 unzCloseCurrentFile(this->zipfile);
@@ -137,6 +150,14 @@ bool FsZip::init(BString zipPath, BString mount) {
             BString localZipPart = zipInfo[i].filename;
             Fs::remoteNameToLocal(localZipPart);
             BString localPath = strippedMount + localZipPart;
+            // Wine probes these guest shims even for plain GDI windows.
+            // A shim without a host callback table cannot service that probe.
+#if defined(BOXEDWINE_INTERPRETER) && !defined(BOXEDWINE_VULKAN)
+            if (localPath == "/lib/libvulkan.so.1") continue;
+#endif
+#if defined(BOXEDWINE_INTERPRETER) && !defined(BOXEDWINE_OPENGL)
+            if (localPath == "/lib/libGL.so.1") continue;
+#endif
             if (vectorIndexOf(deletedLocalPaths, localPath) != -1) {
                 continue;
             }

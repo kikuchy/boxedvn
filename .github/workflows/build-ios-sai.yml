@@ -1,0 +1,58 @@
+name: Build iOS SAI test IPA
+
+on:
+  push:
+    branches: [feature/no-jit-sai]
+    paths:
+      - .github/workflows/build-ios-sai.yml
+      - CMakeLists.txt
+      - cmake/**
+      - include/**
+      - ios/**
+      - lib/**
+      - platform/**
+      - scripts/**
+      - source/**
+      - tools/boxedwin/tablet.h
+      - tools/boxedwin/wintab.c
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-sai-${{ github.ref }}
+  # Keep an already-running test package while newer changes queue behind it.
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'kikuchy/boxedvn'
+    # Use the standard Intel pool: the previous ARM-hosted job could not
+    # acquire a runner. build-ios.sh still targets arm64 on iPhoneOS.
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          bash scripts/bootstrap-macos.sh --install
+          command -v i686-w64-mingw32-gcc || brew install mingw-w64
+      - name: Build and package the unsigned interpreter app
+        run: |
+          scripts/build-ios.sh --no-bundled-rootfs --require-tablet
+          scripts/package-ipa.sh \
+            --app build/ios-Release/DerivedData/Build/Products/Release-iphoneos/BoxedVN.app \
+            --output-dir build/ios-sai --name BoxedVN-SAI-unsigned.ipa
+      - uses: actions/upload-artifact@v7
+        with:
+          name: BoxedVN-SAI-unsigned
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            build/ios-sai/BoxedVN-SAI-unsigned.ipa
+            build/ios-sai/BoxedVN-SAI-unsigned.ipa.sha256

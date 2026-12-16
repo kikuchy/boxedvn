@@ -235,6 +235,10 @@ bool BOXEDWINE_RECORDER_HANDLE_KEY_UP(int key, bool isF11) {
 }
 
 U32 BOXEDWINE_RECORDER_QUIT() {
+#if defined(__linux__) && defined(BOXEDWINE_INTERPRETER)
+    // No script was requested. Report the host shutdown, not a replay failure.
+    if (!Recorder::instance && !Player::instance) return 0;
+#endif
     if (Recorder::instance) {
         Recorder::instance->close();
     }

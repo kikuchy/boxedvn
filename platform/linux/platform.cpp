@@ -67,7 +67,7 @@ static inline void boxedwineSetJitWriteProtect(bool enabled) {
 #endif
 }
 
-#if TARGET_OS_IPHONE
+#if TARGET_OS_IPHONE && !defined(BOXEDWINE_INTERPRETER)
 #include "BVNExecMemory.h"
 
 static void* boxedwineWritableCodeAddress(void* address, U32 len) {
@@ -103,7 +103,7 @@ static inline void boxedwineFlushInstructionCache(void* address, U32 len) {
 void Platform::writeCodeToMemory(void* address, U32 len, std::function<void(void*)> callback) {
     boxedwineSetJitWriteProtect(false);
     void* writableAddress = address;
-#if TARGET_OS_IPHONE
+#if TARGET_OS_IPHONE && !defined(BOXEDWINE_INTERPRETER)
     writableAddress = boxedwineWritableCodeAddress(address, len);
     if (!writableAddress) {
         kpanic("writeCodeToMemory: executable address has no writable alias");
@@ -117,7 +117,7 @@ void Platform::writeCodeToMemory(void* address, U32 len, std::function<void(void
 void Platform::writeCodeToMemory(void* address, U32 len, WriteCodeCallback callback, void* context) noexcept {
     boxedwineSetJitWriteProtect(false);
     void* writableAddress = address;
-#if TARGET_OS_IPHONE
+#if TARGET_OS_IPHONE && !defined(BOXEDWINE_INTERPRETER)
     writableAddress = boxedwineWritableCodeAddress(address, len);
     if (!writableAddress) {
         kpanic("writeCodeToMemory: executable address has no writable alias");
@@ -339,7 +339,7 @@ U32 Platform::updateNativePermission(U64 address, U32 permission, U32 len) {
 }
 
 void Platform::releaseNativeMemory(void* address, U64 len) {
-#if TARGET_OS_IPHONE
+#if TARGET_OS_IPHONE && !defined(BOXEDWINE_INTERPRETER)
     if (BVNExecMemReleaseIfOwned(address, (size_t)len)) {
         return;
     }
@@ -350,7 +350,7 @@ void Platform::releaseNativeMemory(void* address, U64 len) {
 U8* Platform::alloc64kBlock(U32 count, bool executable) {
     U64 len = 64 * 1024 * (U64)count;
 
-#if TARGET_OS_IPHONE
+#if TARGET_OS_IPHONE && !defined(BOXEDWINE_INTERPRETER)
     if (executable) {
         // Not a plain mmap: which calls produce executable memory on iOS is
         // decided at runtime, because every compile-time answer was wrong on
@@ -391,7 +391,12 @@ U8* Platform::alloc64kBlock(U32 count, bool executable) {
 
     int prot = PROT_WRITE | PROT_READ;
     if (executable) {
+#ifdef BOXEDWINE_INTERPRETER
+        kpanic("Host executable memory requested in interpreter mode");
+        return nullptr;
+#else
         prot |= PROT_EXEC;
+#endif
     }
     U8* result = (U8*)mmap(NULL, len, prot, MAP_ANONYMOUS | MAP_PRIVATE | MAP_BOXEDWINE, -1, 0);
     if (result == MAP_FAILED) {

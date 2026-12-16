@@ -1,0 +1,7 @@
+# Copy the exact DLL produced by build-tablet.sh into the bundle root.
+targets:
+  BoxedVN:
+    sources:
+      - path: ../build/tablet/wintab32.dll
+        type: file
+        buildPhase: resources

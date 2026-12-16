@@ -16,6 +16,9 @@
  *  Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  */
 
+#ifdef BOXEDWIN_TEST_INPUT
+#include "../../tools/boxedwin/guestexit.h"
+#endif
 #include "boxedwine.h"
 
 #include "startupArgs.h"
@@ -39,6 +42,10 @@ void writeSource();
 #endif
 
 int boxedmain(int argc, const char **argv) {
+#if defined(BOXEDWINE_INTERPRETER) && defined(__linux__)
+    extern void setInterpreterNetworkFromHost();
+    setInterpreterNetworkFromHost();
+#endif
     StartUpArgs startupArgs;                  
 
     klog("Starting ...");
@@ -165,6 +172,12 @@ int boxedmain(int argc, const char **argv) {
 
     klog("Boxedwine shutdown");
     KNativeSystem::cleanup();
+#ifdef BOXEDWIN_TEST_INPUT
+    const int status = boxedwin_test::exitStatus.load();
+    klog_fmt("BOXEDWIN_GUEST_EXIT status=%d", status);
+    // An SDL close without a guest exit is not a successful test.
+    if (status != 0) return status < 0 ? 1 : status;
+#endif
     return BOXEDWINE_RECORDER_QUIT();
 }
 

@@ -645,6 +645,16 @@ WinePrefixPreparationResult prepareWinePrefix(
             return result;
         }
         bool userRegistryChanged = false;
+        std::error_code fontError;
+        if (codepage == WineAnsiCodepage::Japanese &&
+            fs::is_regular_file(wineDirectory / "drive_c/windows/Fonts/ipag.ttf", fontError)) {
+            for (const char* face : {"MS Shell Dlg", "MS Shell Dlg 2", "MS UI Gothic",
+                                     "MS Gothic", "MS PGothic", "Meiryo", "Tahoma",
+                                     "Segoe UI", "Arial"}) {
+                userRegistryChanged |= setWineRegistryValue(
+                    contents, "Software\\Wine\\Fonts\\Replacements", face, "\"IPAGothic\"");
+            }
+        }
 
         if (!windowsVersion.empty()) {
             userRegistryChanged |= setWineRegistryValue(

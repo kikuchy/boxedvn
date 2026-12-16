@@ -16,6 +16,9 @@
  *  Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  */
 
+#ifdef BOXEDWIN_TEST_INPUT
+#include "../../tools/boxedwin/guestexit.h"
+#endif
 #include "boxedwine.h"
 #include "startupArgs.h"
 
@@ -2234,6 +2237,9 @@ bool StartUpArgs::apply() {
         bool result = false;
         {
             KProcessPtr process = KProcess::create();// keep in this small scope so we don't hold onto it for the life of the program
+#ifdef BOXEDWIN_TEST_INPUT
+            boxedwin_test::launchPid = process->id;
+#endif
             if (requestedFEX64) {
                 klog_fmt("BOXEDWINE_X64_LAUNCH request=fex executable=%s env_count=%u",
                          this->args[0].c_str(), (U32)this->envValues.size());
