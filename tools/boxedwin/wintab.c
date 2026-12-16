@@ -57,11 +57,25 @@ static UINT info(UINT cat, UINT idx, void *out, BOOL unicode) {
         WORD version=0x101;
         RETURN(version);
     }
-    UINT one=1, mask=MASK;
+    UINT zero=0, one=1, mask=MASK;
     if (cat==1 && idx>=4 && idx<=6) RETURN(one);
-    if (cat==200 && (idx==2 || idx==3)) RETURN(one);
-    if ((cat==200 && idx==8) || (cat==100 && idx==6)) RETURN(mask);
+    if (cat==200) { // WTI_CURSORS + 0: one pen tip, no eraser or mode switch.
+        BYTE tip=0, buttons=1;
+        BYTE map[32]={0};
+        switch (idx) {
+        case 2: RETURN(one);               // CSR_ACTIVE
+        case 3: RETURN(mask);              // CSR_PKTDATA
+        case 4: case 5: RETURN(buttons);   // CSR_BUTTONS, CSR_BUTTONBITS
+        case 7: RETURN(map);               // CSR_BUTTONMAP: tip -> button 0
+        case 8: map[0]=1; RETURN(map);     // CSR_SYSBTNMAP: SBN_LCLICK
+        case 9: RETURN(tip);               // CSR_NPBUTTON
+        case 19: RETURN(zero);             // CSR_CAPABILITIES (queried by SAI)
+        }
+    }
     if (cat==100) {
+        if (idx==3) RETURN(one);  // DVC_NCSRTYPES
+        if (idx==4) RETURN(zero); // DVC_FIRSTCSR
+        if (idx==6) RETURN(mask); // DVC_PKTDATA
         LONG axis[4]={0,65535,0,0};
         if (idx==15) axis[1]=4095;
         if (idx==12 || idx==13 || idx==15) RETURN(axis);
@@ -153,7 +167,8 @@ static LONG scale(int axis,LONG v) {
 }
 static BYTE *pack(BoxedPen p,BYTE *dst) {
     if (!dst) return NULL;
-    DWORD words[]={ (DWORD)&ctx,0,p.ms,ctx.s.data,p.serial,p.tool,p.contact,
+    // pkCursor indexes WTI_CURSORS; the host tool tag is not a cursor ID.
+    DWORD words[]={ (DWORD)&ctx,0,p.ms,ctx.s.data,p.serial,0,p.contact,
         scale(0,p.x),scale(1,65535-p.y),0,p.pressure,0,p.azimuth,p.altitude,0 };
     for (int i=0;i<=12;i++) if (ctx.s.data&(1u<<i)) {
         int size=i==12 ? 12 : 4;
