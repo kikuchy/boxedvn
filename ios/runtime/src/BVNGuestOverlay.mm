@@ -42,6 +42,18 @@
 #include "BVNRuntime.h"
 #include "boxedpen.h"
 #include "BVNCanvasPan.h"
+#include "BVNTabletContact.h"
+
+static void sendTabletContact(const BoxedPen& packet, int x, int y, int phase,
+                              std::uint32_t estimate) {
+    boxedPen.push(packet, estimate);
+    // Win32 controls still need the ordinary mouse stream.
+    BVNGuestControlsSendPointer(x, y, phase);
+}
+
+static std::uint32_t tabletTime(NSTimeInterval uptime) {
+    return static_cast<std::uint32_t>(static_cast<std::uint64_t>(uptime * 1000));
+}
 
 static bool tabletEnabled;
 static bool drawingGestures;
@@ -300,8 +312,9 @@ static NSString* const kBVNPerformanceBatteryKey =
 
 @interface BVNGuestOverlayView : UIView <UIPencilInteractionDelegate> {
     BVNCanvasPan<BVNGuestControlsSendKey, BVNGuestControlsSendPointer> _canvasPan;
+    BVNTabletContact<sendTabletContact> _tabletContact;
 }
-@property(nonatomic) BOOL penDown;
+@property(nonatomic, readonly) BOOL penDown;
 - (CGPoint)drawingPoint:(UIGestureRecognizer*)gesture;
 
 // Called from the live-view control bar's pointer toggle (extern C below).
@@ -435,6 +448,7 @@ static NSString* const kBVNPerformanceBatteryKey =
 - (void)setKeyboardVisible:(BOOL)visible;
 - (void)updateKeyboardPlacement;
 - (void)dismissKeyboardForTeardown;
+- (void)prepareForTeardown;
 - (void)reportKeyboardVisibility;
 
 // Re-reads every pointer default into the in-guest panel's own controls and
@@ -1858,28 +1872,35 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
     self.guestTouch = nil;
 }
 
-- (void)samplePen:(UITouch*)touch phase:(int)phase {
+- (BOOL)penDown {
+    return _tabletContact.active();
+}
+
+- (void)samplePen:(UITouch*)touch owner:(std::uintptr_t)owner phase:(int)phase {
+    const auto ms = tabletTime(touch.timestamp);
     CGFloat width, height;
-    if (![self guestSizeWidth:&width height:&height] || width < 2 || height < 2) return;
+    if (![self guestSizeWidth:&width height:&height] || width < 2 || height < 2) {
+        // A release still has to reach both streams if the presentation was
+        // detached before UIKit canceled the touch.
+        if (phase == 2) _tabletContact.finish(owner, ms);
+        return;
+    }
     CGPoint point = [self guestPointForTouch:touch];
     point.x = MIN(width - 1, MAX(0, point.x));
     point.y = MIN(height - 1, MAX(0, point.y));
     CGFloat force = touch.maximumPossibleForce > 0 ? touch.force / touch.maximumPossibleForce : 0;
     CGFloat angle = [touch azimuthAngleInView:BVNGuestPresentationView() ?: self];
     BoxedPen p{};
-    p.ms = (uint32_t)(uint64_t)(touch.timestamp * 1000);
+    p.ms = ms;
     p.x = (uint32_t)lround(point.x * 65535 / (width - 1));
     p.y = (uint32_t)lround(point.y * 65535 / (height - 1));
-    p.contact = phase != 2;
-    p.pressure = p.contact ? (uint32_t)lround(MIN(1, MAX(0, force)) * 4095) : 0;
+    p.pressure = (uint32_t)lround(MIN(1, MAX(0, force)) * 4095);
     p.tool = 1;
     p.altitude = (int32_t)lround(touch.altitudeAngle * 1800 / M_PI);
     p.azimuth = (3600 + (int32_t)lround(angle * 1800 / M_PI)) % 3600;
     uint32_t estimate = (touch.estimatedPropertiesExpectingUpdates & UITouchPropertyForce)
         ? touch.estimationUpdateIndex.unsignedIntValue : 0;
-    boxedPen.push(p, estimate);
-    // Win32 controls still need the ordinary mouse stream.
-    BVNGuestControlsSendPointer((int)lround(point.x), (int)lround(point.y), phase);
+    _tabletContact.sample(owner, p, (int)lround(point.x), (int)lround(point.y), phase, estimate);
 }
 
 - (void)touchesEstimatedPropertiesUpdated:(NSSet<UITouch*>*)touches {
@@ -1894,22 +1915,26 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
 
 - (BOOL)handlePen:(NSSet<UITouch*>*)touches event:(UIEvent*)event phase:(int)phase {
     if (!tabletEnabled) return NO;
+    BOOL sawPencil = NO;
     for (UITouch* touch in touches) {
         if (touch.type != UITouchTypePencil) continue;
+        sawPencil = YES;
+        const auto owner = reinterpret_cast<std::uintptr_t>((__bridge void*)touch);
+        if (self.menuOpen ||
+            (phase == 1 ? _tabletContact.active() : !_tabletContact.owns(owner))) continue;
         // Release the pan before sending Pencil-down, not at a delayed
         // pan cancellation that would release the Pencil's button instead.
         if (phase == 1) _canvasPan.finish();
-        self.penDown = phase != 2;
         NSArray<UITouch*>* samples = phase == 0 ? [event coalescedTouchesForTouch:touch] : nil;
         if (samples.count) {
-            for (UITouch* sample in samples) [self samplePen:sample phase:phase];
+            for (UITouch* sample in samples) [self samplePen:sample owner:owner phase:phase];
         } else {
-            [self samplePen:touch phase:phase];
+            [self samplePen:touch owner:owner phase:phase];
         }
         return YES;
     }
     // In drawing mode fingers belong to gestures, including during a stroke.
-    return drawingGestures && touches.anyObject.type == UITouchTypeDirect;
+    return sawPencil || (drawingGestures && touches.anyObject.type == UITouchTypeDirect);
 }
 
 - (void)pencilInteractionDidTap:(UIPencilInteraction*)interaction {
@@ -2859,7 +2884,10 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
 
 - (void)toggleMenu {
     self.menuOpen = !self.menuOpen;
-    if (self.menuOpen) _canvasPan.finish();
+    if (self.menuOpen) {
+        _tabletContact.finish(tabletTime(NSProcessInfo.processInfo.systemUptime));
+        _canvasPan.finish();
+    }
     if (!self.menuOpen) {
         self.confirmingQuit = NO;
         self.pointerSettingsOpen = NO;
@@ -3090,9 +3118,15 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
     [self reportKeyboardVisibility];
 }
 
-// Called when the overlay itself is going away. Hiding is not enough: a sheet
-// lives on the library window, which outlives both the overlay and the guest,
-// and an abandoned one would sit over the page for the rest of the app's life.
+- (void)prepareForTeardown {
+    // Rebuilding the overlay can remove the touch responder before it
+    // receives touchesCancelled. Release at the last valid guest point.
+    _tabletContact.finish(tabletTime(NSProcessInfo.processInfo.systemUptime));
+    [self dismissKeyboardForTeardown];
+}
+
+// The keyboard can live on the library window and must not outlive its
+// presentation. This helper does not tear down the drawing responder.
 - (void)dismissKeyboardForTeardown {
     [self releaseHeldKeys];
     self.keyboardPanel.hidden = YES;
@@ -3606,8 +3640,7 @@ extern "C" void BVNGuestOverlayGeometryDidChange(void) {
     oldOverlay.performanceTimer = nil;
     // Takes the keyboard off the library window if it was a sheet there; the
     // rebuilt overlay puts its own back up below.
-    [oldOverlay dismissKeyboardForTeardown];
-    [oldOverlay releaseHeldKeys];
+    [oldOverlay prepareForTeardown];
     [oldOverlay removeFromSuperview];
     gOverlay = nil;
     BVNGuestOverlayInstall();
@@ -3646,8 +3679,7 @@ extern "C" void BVNGuestOverlayRemove(void) {
     }
     [gOverlay.performanceTimer invalidate];
     gOverlay.performanceTimer = nil;
-    [gOverlay dismissKeyboardForTeardown];
-    [gOverlay releaseHeldKeys];
+    [gOverlay prepareForTeardown];
     [gOverlay removeFromSuperview];
     gOverlay = nil;
     BVNLogWrite(BVNLogLevelInfo, "frontend", "Guest overlay removed.");
