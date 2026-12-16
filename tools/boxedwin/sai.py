@@ -89,10 +89,12 @@ def grid_count(im, count):
 
 
 def exercise(d, guest, run, mode):
-    def until(name, check, limit=90, save=True):
+    def until(name, check, limit=90, save=True, allow_exit=False):
         end = time.monotonic() + limit
         while time.monotonic() < end:
             if guest.poll() is not None:
+                if allow_exit:
+                    return None
                 raise RuntimeError(f"early exit at {name}; see sai.log")
             frame = d.snap()
             if check(frame):
@@ -170,9 +172,13 @@ def exercise(d, guest, run, mode):
                 print(incomplete, flush=True)
 
     click(752, 12)
-    until("discard", lambda im: im.getpixel((264, 243)) == (48, 48, 48)
-          and im.getpixel((285, 312))[2] > 175)
-    d.key("Return")
+    # An unmodified canvas may close directly, but still check the exit
+    # status and markers rather than assuming closing meant success.
+    discard = until("discard", lambda im: im.getpixel((264, 243)) == (48, 48, 48)
+                    and im.getpixel((285, 312))[2] > 175,
+                    allow_exit=incomplete is not None)
+    if discard is not None:
+        d.key("Return")
     status = guest.wait(timeout=120)
     log = (run / "sai.log").read_text(errors="replace").splitlines()
     if status or "Boxedwine shutdown" not in log or "BOXEDWIN_GUEST_EXIT status=0" not in log:
