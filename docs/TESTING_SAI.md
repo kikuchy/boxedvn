@@ -5,7 +5,8 @@ the Linux tests do not validate the iPad or Apple Pencil hardware.
 
 Use SYSTEMAX's [SAI 2 development room](https://www.systemax.jp/en/sai/devdept.html)
 and extract the **2026-07-02b 32-bit English technical preview** to a disposable
-folder. The official English ZIP used for the Linux checks has SHA-256
+folder. The 2026-12-06 renovated preview instead requires SSE 4.1
+and stops at its CPU requirement dialog in the tested IA-32 interpreter. The official English ZIP used for the Linux checks has SHA-256
 `2db5483d66fbbce40eb68ce818714b9245e44b5c0d9c6b7b584cb0e3eac83419`.
 Do not commit the ZIP, SAI files, Wine prefixes, license certificates, or
 any artwork. Restricted mode is enough to test a disposable canvas.
