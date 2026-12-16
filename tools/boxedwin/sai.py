@@ -85,15 +85,16 @@ def grid_count(im, count):
 
 
 def exercise(d, guest, run, mode):
-    def until(name, check, limit=90):
+    def until(name, check, limit=90, save=True):
         end = time.monotonic() + limit
         while time.monotonic() < end:
             if guest.poll() is not None:
                 raise RuntimeError(f"early exit at {name}; see sai.log")
             frame = d.snap()
             if check(frame):
-                frame.save(run / f"{name}.png")
-                print(name, flush=True)
+                if save:
+                    frame.save(run / f"{name}.png")
+                    print(name, flush=True)
                 return frame
             time.sleep(.5)
         frame.save(run / f"failed-{name}.png")
@@ -140,10 +141,12 @@ def exercise(d, guest, run, mode):
         time.sleep(2)
         for i in range(100):
             stroke(d, "F7" if i % 2 else "F6", *cell(i), 14, 2)
-            # Wait for the first stroke to settle before stressing the rest.
+            # Wait for a rendered stroke before the next contact. This is a
+            # correctness test, not a throughput benchmark. Never redraw a
+            # missing mark: a dropped stroke must fail the run.
             time.sleep(5 if i == 0 else .35)
-            if i == 0 or i % 10 == 9:
-                until(f"grid-{i + 1:03d}", lambda im: grid_count(im, i + 1) == i + 1, 20)
+            until(f"grid-{i + 1:03d}", lambda im: grid_count(im, i + 1) == i + 1,
+                  20, save=i == 0 or i % 10 == 9)
 
     click(752, 12)
     until("discard", lambda im: im.getpixel((264, 243)) == (48, 48, 48)
