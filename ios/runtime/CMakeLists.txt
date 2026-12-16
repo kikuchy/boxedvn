@@ -97,7 +97,11 @@ find_library(UIKIT_FRAMEWORK UIKit REQUIRED)
 find_library(AVFAUDIO_FRAMEWORK AVFoundation REQUIRED)
 find_library(GAMECONTROLLER_FRAMEWORK GameController REQUIRED)
 find_library(METAL_FRAMEWORK Metal REQUIRED)
-find_library(METALFX_FRAMEWORK MetalFX REQUIRED)
+# MetalFX is part of the device graphics path, not the IA-32 Simulator app.
+if(NOT BOXEDVN_TARGET_IOS_SIMULATOR)
+    find_library(METALFX_FRAMEWORK MetalFX REQUIRED)
+    target_link_libraries(boxedvn_runtime PUBLIC ${METALFX_FRAMEWORK})
+endif()
 find_library(QUARTZCORE_FRAMEWORK QuartzCore REQUIRED)
 find_library(COREGRAPHICS_FRAMEWORK CoreGraphics REQUIRED)
 find_library(COREMOTION_FRAMEWORK CoreMotion REQUIRED)
@@ -114,7 +118,6 @@ target_link_libraries(boxedvn_runtime PUBLIC
     ${AVFAUDIO_FRAMEWORK}
     ${GAMECONTROLLER_FRAMEWORK}
     ${METAL_FRAMEWORK}
-    ${METALFX_FRAMEWORK}
     ${QUARTZCORE_FRAMEWORK}
     ${COREGRAPHICS_FRAMEWORK}
     ${COREMOTION_FRAMEWORK}

@@ -130,6 +130,7 @@ sed -e 's/^    SUPPORTED_PLATFORMS: iphoneos$/    SUPPORTED_PLATFORMS: iphonesim
     BVN_LIBRARY_DIR: $(SRCROOT)/../../cmake
 ' \
     -e 's/^        PRODUCT_BUNDLE_IDENTIFIER: org\.boxedwine\.boxedvn$/        PRODUCT_BUNDLE_IDENTIFIER: org.boxedwine.boxedvn.simulator/' \
+    -e '/^[[:space:]]*- sdk: MetalFX[.]framework[[:space:]]*$/d' \
     "$BOXEDVN_ROOT/ios/project.yml" > "$stage/ios/project.yml"
 grep -qx '    SUPPORTED_PLATFORMS: iphonesimulator' "$stage/ios/project.yml" \
     || die "The project platform declaration changed."

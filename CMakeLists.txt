@@ -82,8 +82,13 @@ set(BOXEDVN_MOLTENVK_ROOT "" CACHE PATH
 set(BOXEDVN_MOLTENVK_SIMULATOR_LIBRARY "" CACHE FILEPATH
     "Simulator arm64 static MoltenVK archive; not used for device builds")
 
+set(BOXEDVN_TARGET_IOS_SIMULATOR FALSE)
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(BOXEDVN_TARGET_IOS TRUE)
+    string(TOLOWER "${CMAKE_OSX_SYSROOT}" _boxedvn_ios_sysroot)
+    if(_boxedvn_ios_sysroot MATCHES "iphonesimulator")
+        set(BOXEDVN_TARGET_IOS_SIMULATOR TRUE)
+    endif()
 else()
     set(BOXEDVN_TARGET_IOS FALSE)
 endif()
@@ -253,8 +258,7 @@ if(BOXEDVN_TARGET_IOS)
         "${CMAKE_CURRENT_SOURCE_DIR}/ios/runtime/include"
     )
 
-    string(TOLOWER "${CMAKE_OSX_SYSROOT}" _boxedvn_ios_sysroot)
-    if(_boxedvn_ios_sysroot MATCHES "iphonesimulator")
+    if(BOXEDVN_TARGET_IOS_SIMULATOR)
         if(NOT BOXEDVN_INTERPRETER OR BOXEDVN_ENABLE_FEX64 OR BOXEDVN_ENABLE_GUEST_X64)
             message(FATAL_ERROR "The iOS Simulator build requires the IA-32 interpreter.")
         endif()
