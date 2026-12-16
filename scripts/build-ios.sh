@@ -221,6 +221,10 @@ fi
 if command -v "${MINGW_CC:-i686-w64-mingw32-gcc}" >/dev/null; then
     "${BOXEDVN_ROOT}/scripts/build-tablet.sh"
 fi
+if [[ ${REQUIRE_TABLET} -eq 1 ]]; then
+    require_file "${BOXEDVN_ROOT}/build/tablet/wintab32.dll" \
+        "The required WinTab driver was not produced."
+fi
 
 log "Configuring the native build (${CONFIGURATION})"
 cmake -S "${BOXEDVN_ROOT}" -B "${CMAKE_BUILD_DIR}" -G Ninja \
@@ -333,6 +337,11 @@ fi
 log "Generating the application project"
 (
     cd "${BOXEDVN_ROOT}/ios"
+    BVN_INCLUDE_WINE64=false
+    BVN_INCLUDE_DXVK=false
+    if [[ -d app/Bundled/boxedwine64-runtime ]]; then BVN_INCLUDE_WINE64=true; fi
+    if [[ -d app/Dxvk ]]; then BVN_INCLUDE_DXVK=true; fi
+    export BVN_INCLUDE_WINE64 BVN_INCLUDE_DXVK
     "${XCODEGEN}" generate --spec project.yml --project . --quiet
 ) || die "XcodeGen failed."
 

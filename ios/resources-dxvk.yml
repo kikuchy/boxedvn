@@ -1,0 +1,7 @@
+# Keep patched DXVK DLLs inside Dxvk/ rather than flattening them.
+targets:
+  BoxedVN:
+    sources:
+      - path: app/Dxvk
+        type: folder
+        buildPhase: resources
