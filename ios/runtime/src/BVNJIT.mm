@@ -235,14 +235,3 @@ extern "C" BVNJITReport BVNJITProbeExecute(void) {
     return report;
 #endif
 }
-
-extern "C" const char* BVNRuntimeBoxedwineVersion(void) {
-    // Mirrors BOXEDWINE_VERSION_STR in include/boxedwine.h.  Defined by the
-    // build so this file does not have to include the whole Boxedwine header
-    // set.
-#ifdef BVN_BOXEDWINE_VERSION
-    return BVN_BOXEDWINE_VERSION;
-#else
-    return "unknown";
-#endif
-}

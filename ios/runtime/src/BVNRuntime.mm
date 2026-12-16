@@ -1064,6 +1064,11 @@ extern "C" void BVNRuntimePollMainThread(void) {
     if (std::max(age, queueAge) >= 2000) reportMainThreadStall(std::max(age, queueAge));
 }
 
+extern "C" const char* BVNRuntimeBoxedwineVersion(void) {
+    // CMake reads the embedded core's version from include/boxedwine.h.
+    return BVN_BOXEDWINE_VERSION;
+}
+
 extern "C" const char* BVNRuntimeStateName(BVNRuntimeState state) {
     switch (state) {
         case BVNRuntimeStateIdle:     return "idle";
