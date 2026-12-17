@@ -63,9 +63,14 @@ The script fails if the built `wintab32.dll` is missing or the app's copy
 differs. Use `--run` to install the new app rather than opening a previously
 installed copy. In the SAI shortcut, turn on **Input and access → Apple Pencil
 via WinTab** and relaunch SAI. BoxedVN puts its driver in the active 32-bit
-Wine prefix's `C:/windows/system32`, not beside `sai2.exe`. It does not overwrite
-a different DLL already in the prefix or beside the application. Check whether
-SAI's WinTab warning disappears
+Wine prefix's `C:/windows/system32`, not beside `sai2.exe`. Older builds placed
+a copy beside the EXE. If you know it is that old copy, you can remove just that
+file. When its contents differ from the current driver, **Back Up and Launch**
+renames it so Wine cannot load it and leaves the original bytes in place.
+A backup is not required by WinTab; it preserves files of unknown origin.
+Turning the option off selects Wine's built-in WinTab without changing any DLL
+files, even if a native DLL is still beside the EXE. Restart SAI after changing
+this setting. With the option on, check whether SAI's WinTab warning disappears
 with its tablet API set to WinTab. Simulator pointer input is not a test of
 real Apple Pencil force. Physical pressure and pen accuracy require an
 iPad and Pencil; enabling the DLL alone does not simulate that hardware.

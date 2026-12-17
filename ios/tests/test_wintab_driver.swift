@@ -39,7 +39,7 @@ struct WinTabDriverTest {
         try bytes.write(to: bundle)
 
         func prepare(_ enabled: Bool, source: URL? = nil, approve: [WinTabDriver.Conflict] = [])
-            throws -> WinTabDriver.Preparation? {
+            throws -> WinTabDriver.Preparation {
             try WinTabDriver.prepare(enabled: enabled, bundledDLL: source ?? bundle, prefix: prefix,
                                      applicationFolder: app, approvedBackups: approve)
         }
@@ -57,20 +57,20 @@ struct WinTabDriverTest {
         }
 
         let initial = try prepare(false)
-        precondition(initial == nil && !manager.fileExists(atPath: prefix.path))
+        precondition(initial.loadOrder == "b" && initial.backups.isEmpty && !manager.fileExists(atPath: prefix.path))
         let enabled = try prepare(true)
         try expect(target, equals: bytes)
-        precondition(enabled?.loadOrder == "n" && enabled?.backups.isEmpty == true)
+        precondition(enabled.loadOrder == "n" && enabled.backups.isEmpty == true)
         precondition(!manager.fileExists(atPath: app.path))
         let repeated = try prepare(true)
         let disabled = try prepare(false)
-        precondition(repeated?.loadOrder == "n" && disabled?.loadOrder == "b")
+        precondition(repeated.loadOrder == "n" && disabled.loadOrder == "b")
 
         try manager.createDirectory(at: app, withIntermediateDirectories: true)
         try sameBuild.write(to: sidecar)
         try sameBuild.write(to: target)
         let equivalent = try prepare(true)
-        precondition(equivalent?.loadOrder == "n" && equivalent?.backups.isEmpty == true)
+        precondition(equivalent.loadOrder == "n" && equivalent.backups.isEmpty == true)
         try expect(sidecar, equals: sameBuild)
         try expect(target, equals: sameBuild)
 
@@ -78,6 +78,14 @@ struct WinTabDriverTest {
         // an equivalent build. No sidecar or prefix DLL is moved before consent.
         try userDLL.write(to: sidecar)
         try signedDLL.write(to: target)
+        // Turning the option off never falls back to the unknown native DLL
+        // on disk, even when this build has no bundled driver to compare.
+        let disabledWithConflict = try WinTabDriver.prepare(
+            enabled: false, bundledDLL: nil, prefix: prefix, applicationFolder: app)
+        precondition(disabledWithConflict.loadOrder == "b" && disabledWithConflict.backups.isEmpty)
+        try expect(sidecar, equals: userDLL)
+        try expect(target, equals: signedDLL)
+
         let original = try conflicts()
         precondition(original.map { $0.url.lastPathComponent } == ["WinTab32.DLL", "wintab32.dll"])
         try expect(sidecar, equals: userDLL)
@@ -114,15 +122,15 @@ struct WinTabDriverTest {
 
         let afterRollback = try conflicts()
         let prepared = try prepare(true, approve: afterRollback)
-        precondition(prepared?.loadOrder == "n" && prepared?.backups.count == 2)
-        let backups = prepared!.backups
+        precondition(prepared.loadOrder == "n" && prepared.backups.count == 2)
+        let backups = prepared.backups
         try expect(backups[0], equals: replacement)
         try expect(backups[1], equals: signedDLL)
         try expect(target, equals: bytes)
         precondition(!manager.fileExists(atPath: sidecar.path))
         precondition(backups[0].deletingLastPathComponent().path == app.path)
         let preparedAgain = try prepare(true)
-        precondition(preparedAgain?.backups.isEmpty == true)
+        precondition(preparedAgain.backups.isEmpty == true)
         try expect(backups[0], equals: replacement)
         try expect(backups[1], equals: signedDLL)
 

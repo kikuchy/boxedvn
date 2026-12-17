@@ -36,7 +36,12 @@ enum WinTabDriver {
                         applicationFolder: URL, applicationRoot: URL? = nil,
                         approvedBackups: [Conflict] = [],
                         copy: (URL, URL) throws -> Void = { try FileManager.default.copyItem(at: $0, to: $1) }
-    ) throws -> Preparation? {
+    ) throws -> Preparation {
+        // OFF is a Wine loading policy, not a file migration. A native DLL
+        // beside the executable may be from an old installation or have
+        // different bytes; in both cases it must not be loaded in OFF mode.
+        if !enabled { return Preparation(loadOrder: "b", backups: []) }
+
         let manager = FileManager.default
 
         func attributes(_ path: URL) -> [FileAttributeKey: Any]? {
@@ -56,8 +61,7 @@ enum WinTabDriver {
         }
         guard let source = bundledDLL,
               attributes(source)?[.type] as? FileAttributeType == .typeRegular else {
-            if enabled { throw SetupError.notBundled }
-            return nil
+            throw SetupError.notBundled
         }
 
         let base = prefix.standardizedFileURL
@@ -88,16 +92,6 @@ enum WinTabDriver {
             return try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
                 .filter { $0.lastPathComponent.caseInsensitiveCompare(filename) == .orderedSame }
                 .sorted { $0.path < $1.path }
-        }
-
-        if !enabled {
-            for (directory, _) in folders {
-                if let files = try? candidates(in: directory),
-                   files.contains(where: { matchesBundle($0, source) }) {
-                    return Preparation(loadOrder: "b", backups: [])
-                }
-            }
-            return nil
         }
 
         if prefixDirectories.contains(where: {

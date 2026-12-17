@@ -31,11 +31,11 @@ struct AppProfile: Codable {
                  approvedWinTabBackups: [WinTabDriver.Conflict] = []) throws -> [String] {
         var env = GameLibrary.environment(for: game)
         let source = Bundle.main.url(forResource: "wintab32", withExtension: "dll")
-        guard let winTab = try WinTabDriver.prepare(
+        let winTab = try WinTabDriver.prepare(
             enabled: tablet, bundledDLL: source, prefix: writableRoot,
             applicationFolder: game.compatibilityDirectory,
             applicationRoot: game.contentDirectory,
-            approvedBackups: approvedWinTabBackups) else { return env }
+            approvedBackups: approvedWinTabBackups)
         for backup in winTab.backups {
             Log.write("Preserved WinTab driver: \(backup.path)", category: "tablet")
         }
