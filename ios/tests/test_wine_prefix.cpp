@@ -737,3 +737,51 @@ BOXEDVN_TEST(prefix_creates_the_user_shell_folders_windows_programs_assume) {
 
     fs::remove_all(temporary, ec);
 }
+
+BOXEDVN_TEST(noto_fonts_activate_japanese_glyph_fallback_without_changing_locale) {
+    const fs::path temp = fs::temp_directory_path() /
+        ("boxedvn-noto-fallback-" + std::to_string(::getpid()));
+    std::error_code ec;
+    fs::remove_all(temp, ec);
+    const fs::path prefix = temp / "prefix";
+    const fs::path wine = prefix / "home/username/.wine";
+    const fs::path fonts = wine / "drive_c/windows/Fonts";
+    fs::create_directories(fonts);
+    const fs::path user = wine / "user.reg";
+    const fs::path system = wine / "system.reg";
+    std::ofstream(user)
+        << "WINE REGISTRY Version 2\n\n[Software\\\\Wine\\\\Fonts\\\\Replacements] 12\n"
+        << "\"MS gothic\"=\"A User Face\"\n";
+    std::ofstream(system)
+        << "WINE REGISTRY Version 2\n\n"
+        << "[Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\FontLink\\\\SystemLink] 12\n"
+        << "\"Tahoma\"=str(7):\"other.ttf,Other Face\\0\"\n"
+        << "\"Arial\"=\"unrecognized value type; do not touch\"\n"
+        << "\n[System\\\\ControlSet001\\\\Control\\\\Nls\\\\CodePage] 12\n"
+        << "\"ACP\"=\"1252\"\n";
+
+    auto result = prepareWinePrefix("", prefix.string(), WineRenderer::Default);
+    CHECK(result.ok);
+    CHECK(!result.hasNotoJapaneseFont);
+    CHECK(readTestFile(user).find("Noto Sans CJK JP") == std::string::npos);
+    std::ofstream(fonts / "NotoSansCJKjp-Regular.otf") << "fixture";
+    result = prepareWinePrefix("", prefix.string(), WineRenderer::Default);
+    CHECK(result.ok);
+    CHECK(result.hasNotoJapaneseFont);
+    CHECK(result.changed);
+    const std::string userContents = readTestFile(user);
+    const std::string systemContents = readTestFile(system);
+    CHECK_CONTAINS(userContents, "\"MS UI Gothic\"=\"Noto Sans CJK JP\"");
+    CHECK_CONTAINS(userContents, "\"MS gothic\"=\"A User Face\"");
+    CHECK(userContents.find("\"MS Gothic\"=") == std::string::npos);
+    CHECK_CONTAINS(systemContents,
+        "\"Tahoma\"=str(7):\"other.ttf,Other Face\\0NotoSansCJKjp-Regular.otf,Noto Sans CJK JP\\0\"");
+    CHECK_CONTAINS(systemContents, "\"Arial\"=\"unrecognized value type; do not touch\"");
+    CHECK_CONTAINS(systemContents, "\"ACP\"=\"1252\"");
+    result = prepareWinePrefix("", prefix.string(), WineRenderer::Default);
+    CHECK(result.ok);
+    CHECK(!result.changed);
+    CHECK_EQ(readTestFile(user), userContents);
+    CHECK_EQ(readTestFile(system), systemContents);
+    fs::remove_all(temp, ec);
+}

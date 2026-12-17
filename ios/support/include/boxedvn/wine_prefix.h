@@ -14,6 +14,7 @@ namespace boxedvn {
 struct WinePrefixPreparationResult {
     bool ok = false;
     bool changed = false;
+    bool hasNotoJapaneseFont = false;
     std::string error;
 };
 

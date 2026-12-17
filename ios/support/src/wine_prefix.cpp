@@ -12,6 +12,8 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <optional>
+#include <string_view>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -615,6 +617,110 @@ GuestFontInstallResult installGuestFonts(const std::string& sourceDirectory,
     return result;
 }
 
+
+namespace {
+
+bool asciiEqualIgnoringCase(std::string_view left, std::string_view right) {
+    return left.size() == right.size() && std::equal(left.begin(), left.end(), right.begin(),
+        [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); });
+}
+
+struct RegistryValue {
+    std::string name;
+    std::string value;
+};
+
+// Locate Wine's one-line quoted-name values without changing timestamps,
+// escaping, or unrelated values. Keep the original spelling: registry names
+// are case-insensitive even though the file editor is not.
+std::optional<RegistryValue> findWineRegistryValue(const std::string& registry,
+    const std::string& section, std::string_view name) {
+    const std::string wanted = escapedSection(section);
+    bool inSection = false;
+    for (std::size_t start = 0; start < registry.size();) {
+        const auto end = registry.find('\n', start);
+        std::string_view line(registry.data() + start,
+            (end == std::string::npos ? registry.size() : end) - start);
+        start = end == std::string::npos ? registry.size() : end + 1;
+        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+        if (line.empty()) continue;
+        if (line.front() == '[') {
+            inSection = line.size() >= wanted.size() &&
+                asciiEqualIgnoringCase(line.substr(0, wanted.size()), wanted) &&
+                (line.size() == wanted.size() || line[wanted.size()] == ' ');
+            continue;
+        }
+        if (!inSection || line.front() != '"') continue;
+        const auto equal = line.find("\"=", 1);
+        if (equal == std::string_view::npos) continue;
+        const auto existingName = line.substr(1, equal - 1);
+        if (asciiEqualIgnoringCase(existingName, name)) {
+            return RegistryValue{std::string(existingName), std::string(line.substr(equal + 2))};
+        }
+    }
+    return std::nullopt;
+}
+
+constexpr const char* kNotoFamily = "Noto Sans CJK JP";
+
+std::string findNotoJapaneseFont(const fs::path& fontDirectory) {
+    std::error_code ec;
+    fs::directory_iterator entry(fontDirectory, ec), end;
+    while (!ec && entry != end) {
+        const std::string name = entry->path().filename().string();
+        std::error_code fileError;
+        if (asciiEqualIgnoringCase(name, "NotoSansCJKjp-Regular.otf") &&
+            entry->is_regular_file(fileError)) return name;
+        entry.increment(ec);
+    }
+    return {};
+}
+
+bool addMissingJapaneseFontFamilies(std::string& registry, const char* family) {
+    const std::string section = "Software\\Wine\\Fonts\\Replacements";
+    const std::string replacement = "\"" + std::string(family) + "\"";
+    bool changed = false;
+    // Replacements alias family names that Wine cannot find. A Windows font
+    // the user really installed still wins; an existing custom alias also wins.
+    for (const char* face : {"MS UI Gothic", "MS Gothic", "MS PGothic",
+                             "MS Mincho", "MS PMincho", "Meiryo", "Meiryo UI",
+                             "Yu Gothic", "Yu Gothic UI", "Yu Mincho"}) {
+        if (!findWineRegistryValue(registry, section, face)) {
+            changed |= setWineRegistryValue(registry, section, face, replacement);
+        }
+    }
+    return changed;
+}
+
+bool addJapaneseFontLinks(std::string& registry, const std::string& filename) {
+    const std::string section =
+        "Software\\Microsoft\\Windows NT\\CurrentVersion\\FontLink\\SystemLink";
+    const std::string entry = filename + "," + kNotoFamily + "\\0";
+    const std::string format = "str(7):\"";
+    bool changed = false;
+    // Keep the original face for Latin text. Wine uses the linked face only
+    // when that face cannot draw the character (e.g. Tahoma in a dialog).
+    for (const char* face : {"Tahoma", "Arial", "Segoe UI", "MS Sans Serif",
+                             "Microsoft Sans Serif", "Lucida Sans Unicode",
+                             "Liberation Sans", "Liberation Serif", "Liberation Mono",
+                             "MS UI Gothic", "Meiryo", "Meiryo UI"}) {
+        const auto existing = findWineRegistryValue(registry, section, face);
+        if (!existing) {
+            changed |= setWineRegistryValue(registry, section, face, format + entry + "\"");
+        } else if (existing->value.rfind(format, 0) == 0 &&
+                   existing->value.back() == '"' &&
+                   existing->value.find(entry) == std::string::npos) {
+            // Append to normal Wine REG_MULTI_SZ values, preserving every
+            // pre-existing link and its precedence. Leave unknown types alone.
+            changed |= setWineRegistryValue(registry, section, existing->name,
+                existing->value.substr(0, existing->value.size() - 1) + entry + "\"");
+        }
+    }
+    return changed;
+}
+
+}  // namespace
+
 WinePrefixPreparationResult prepareWinePrefix(
     const std::string& rootFilesystemZipPath,
     const std::string& writableRootPath,
@@ -638,6 +744,9 @@ WinePrefixPreparationResult prepareWinePrefix(
         return result;
     }
     result.changed = extracted;
+    const fs::path fontDirectory = wineDirectory / "drive_c/windows/Fonts";
+    const std::string notoFont = findNotoJapaneseFont(fontDirectory);
+    result.hasNotoJapaneseFont = !notoFont.empty();
 
     {
         std::string contents;
@@ -646,14 +755,19 @@ WinePrefixPreparationResult prepareWinePrefix(
         }
         bool userRegistryChanged = false;
         std::error_code fontError;
-        if (codepage == WineAnsiCodepage::Japanese &&
-            fs::is_regular_file(wineDirectory / "drive_c/windows/Fonts/ipag.ttf", fontError)) {
-            for (const char* face : {"MS Shell Dlg", "MS Shell Dlg 2", "MS UI Gothic",
-                                     "MS Gothic", "MS PGothic", "Meiryo", "Tahoma",
-                                     "Segoe UI", "Arial"}) {
-                userRegistryChanged |= setWineRegistryValue(
-                    contents, "Software\\Wine\\Fonts\\Replacements", face, "\"IPAGothic\"");
+        const bool hasIPA = codepage == WineAnsiCodepage::Japanese &&
+            fs::is_regular_file(fontDirectory / "ipag.ttf", fontError);
+        if (hasIPA) {
+            userRegistryChanged |= addMissingJapaneseFontFamilies(contents, "IPAGothic");
+            const std::string section = "Software\\Wine\\Fonts\\Replacements";
+            for (const char* face : {"MS Shell Dlg", "MS Shell Dlg 2", "Tahoma", "Segoe UI", "Arial"}) {
+                if (!findWineRegistryValue(contents, section, face)) {
+                    userRegistryChanged |= setWineRegistryValue(contents, section, face, "\"IPAGothic\"");
+                }
             }
+        } else if (!notoFont.empty()) {
+            // Unicode Japanese labels do not require selecting Shift-JIS.
+            userRegistryChanged |= addMissingJapaneseFontFamilies(contents, kNotoFamily);
         }
 
         if (!windowsVersion.empty()) {
@@ -773,6 +887,10 @@ WinePrefixPreparationResult prepareWinePrefix(
             "Software\\Microsoft\\Windows NT\\CurrentVersion\\FontSubstitutes",
             "Sans", "\"Tahoma\"")) {
         result.changed = true;
+    }
+
+    if (!notoFont.empty()) {
+        result.changed |= addJapaneseFontLinks(contents, notoFont);
     }
 
     // Wine 10's services.exe starts root PnP drivers even when their service

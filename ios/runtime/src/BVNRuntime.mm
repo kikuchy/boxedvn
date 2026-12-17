@@ -873,6 +873,10 @@ void runSession(const BVNLaunchConfiguration& launch) {
                                        launch.writableRootPath,
                                        renderer, codepage,
                                        launch.windowsVersion);
+        if (prefix.ok && prefix.hasNotoJapaneseFont) {
+            BVNLogWrite(BVNLogLevelInfo, "fonts",
+                        "Noto Sans CJK JP is available for Japanese Wine labels.");
+        }
         if (codepage == boxedvn::WineAnsiCodepage::Japanese) {
             BVNLogWrite(BVNLogLevelInfo, "prefix",
                         "Presenting this prefix as a Japanese Windows install "
