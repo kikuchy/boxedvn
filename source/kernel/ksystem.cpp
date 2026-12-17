@@ -66,6 +66,7 @@ std::shared_ptr<FsNode> KSystem::procNode;
 U32 KSystem::wineMajorVersion;
 bool KSystem::disableHideCursor = false;
 bool KSystem::forceRelativeMouse = false;
+bool KSystem::liveWineMonitor = false;
 bool KSystem::cacheReads = false;
 bool KSystem::disableWasmJitForWrittenCode = false;
 bool KSystem::interpreterAnonymousExecutable = false;

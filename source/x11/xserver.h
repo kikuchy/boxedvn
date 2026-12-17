@@ -82,6 +82,10 @@ public:
 	DisplayDataPtr getDisplayDataByAddressOfDisplay(KMemory* memory, U32 address);
 	DisplayDataPtr getDisplayDataById(U32 id);
 	void changeScreen(U32 width, U32 height);
+	bool resizeLiveWineMonitor(U32 width, U32 height);
+	U32 liveWineMonitorMode() const;
+	U32 launchWineMonitorMode() const;
+	U32 wineMonitorGeneration() const { return liveMonitorGeneration.load(std::memory_order_acquire); }
 	void processExit(U32 pid);
 
 	void draw(bool drawNow = false);
@@ -135,6 +139,9 @@ public:
 	void iterateFbConfigs(std::function<bool(const CLXFBConfigPtr& cfg)> callback);
 
 private:
+	std::atomic<U32> liveMonitorMode{0};
+	std::atomic<U32> liveMonitorGeneration{1};
+	std::atomic<U32> initialMonitorMode{0};
 	void updateDisplayScreenSize(U32 width, U32 height);
 
 	static std::atomic_int nextId;

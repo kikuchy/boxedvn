@@ -2806,8 +2806,8 @@ static void x11_XRRGetScreenInfo(CPU* cpu) {
 
 // Bool XRRQueryExtension(Display* dpy, int* event_base_return, int* error_base_return)
 static void x11_XRRQueryExtension(CPU* cpu) {
-    cpu->memory->writed(ARG2, XRAND_Base);
-    cpu->memory->writed(ARG3, XRAND_Error_Base);
+    cpu->memory->writed(ARG2, KSystem::liveWineMonitor ? XrrLiveEventBase : XRAND_Base);
+    cpu->memory->writed(ARG3, KSystem::liveWineMonitor ? XrrLiveErrorBase : XRAND_Error_Base);
     EAX = True;
 }
 
@@ -2815,7 +2815,7 @@ static void x11_XRRQueryExtension(CPU* cpu) {
 static void x11_XRRQueryVersion(CPU* cpu) {
     EAX = 1;
     cpu->memory->writed(ARG2, 1);
-    cpu->memory->writed(ARG3, 1); // :TODO: maybe figure out 1.4?
+    cpu->memory->writed(ARG3, KSystem::liveWineMonitor ? 4 : 1);
 }
 
 // short* XRRRates(Display* dpy, int screen, int size_index, int* nrates)
@@ -2861,87 +2861,99 @@ static void x11_XRRSizes(CPU* cpu) {
 
 // void XRRFreeCrtcInfo(XRRCrtcInfo* crtcInfo)
 static void x11_XRRFreeCrtcInfo(CPU* cpu) {
-    kpanic("x11_XRRFreeCrtcInfo");
+    if (ARG1) cpu->thread->process->free(ARG1);
 }
 
 // void XRRFreeOutputInfo(XRROutputInfo* outputInfo)
 static void x11_XRRFreeOutputInfo(CPU* cpu) {
-    kpanic("x11_XRRFreeOutputInfo");
+    if (ARG1) cpu->thread->process->free(ARG1);
 }
 
 // void XRRFreeScreenResources(XRRScreenResources* resources)
 static void x11_XRRFreeScreenResources(CPU* cpu) {
-    kpanic("x11_XRRFreeScreenResources");
+    if (ARG1) cpu->thread->process->free(ARG1);
 }
 
 // XRRCrtcInfo* XRRGetCrtcInfo(Display* dpy, XRRScreenResources* resources, RRCrtc crtc)
 static void x11_XRRGetCrtcInfo(CPU* cpu) {
-    kpanic("x11_XRRGetCrtcInfo");
+    EAX = KSystem::liveWineMonitor ? XrrLiveCrtcInfo(cpu->thread, XServer::getServer(), ARG2, ARG3) : 0;
 }
 
 // XRROutputInfo* XRRGetOutputInfo(Display* dpy, XRRScreenResources* resources, RROutput output)
 static void x11_XRRGetOutputInfo(CPU* cpu) {
-    kpanic("x11_XRRGetOutputInfo");
+    EAX = KSystem::liveWineMonitor ? XrrLiveOutputInfo(cpu->thread, XServer::getServer(), ARG3) : 0;
 }
 
 // int XRRGetOutputProperty(Display* dpy, RROutput output, Atom property, long offset, long length, Bool _delete, Bool pending, Atom req_type, Atom* actual_type, int* actual_format, unsigned long* nitems, unsigned long* bytes_after, unsigned char** prop)
 static void x11_XRRGetOutputProperty(CPU* cpu) {
-    kpanic("x11_XRRGetOutputProperty");
+    for (U32 i = 9; i <= 13; ++i) {
+        const U32 address = cpu->peek32(i);
+        if (address) cpu->memory->writed(address, 0);
+    }
+    EAX = Success;
 }
 
 // XRRScreenResources* XRRGetScreenResources(Display* dpy, Window window)
 static void x11_XRRGetScreenResources(CPU* cpu) {
-    kpanic("x11_XRRGetScreenResources");
+    EAX = KSystem::liveWineMonitor ? XrrLiveResources(cpu->thread, XServer::getServer()) : 0;
 }
 
 // XRRScreenResources* XRRGetScreenResourcesCurrent(Display* dpy, Window window)
 static void x11_XRRGetScreenResourcesCurrent(CPU* cpu) {
-    kpanic("x11_XRRGetScreenResourcesCurrent");
+    x11_XRRGetScreenResources(cpu);
 }
 
 // Status XRRGetScreenSizeRange(Display* dpy, Window window, int* minWidth, int* minHeight, int* maxWidth, int* maxHeight)
 static void x11_XRRGetScreenSizeRange(CPU* cpu) {
-    kpanic("x11_XRRGetScreenSizeRange");
+    if (ARG3) cpu->memory->writed(ARG3, 2);
+    if (ARG4) cpu->memory->writed(ARG4, 2);
+    if (ARG5) cpu->memory->writed(ARG5, XrrLiveMaxSize);
+    if (ARG6) cpu->memory->writed(ARG6, XrrLiveMaxSize);
+    EAX = KSystem::liveWineMonitor;
 }
 
 // Status XRRSetCrtcConfig(Display* dpy, XRRScreenResources* resources, RRCrtc crtc, Time timestamp, int x, int y, RRMode mode, Rotation rotation, RROutput* outputs, int noutputs)
 static void x11_XRRSetCrtcConfig(CPU* cpu) {
-    kpanic("x11_XRRSetCrtcConfig");
+    EAX = KSystem::liveWineMonitor ? XrrSetLiveMode(XServer::getServer(), ARG3, ARG7, ARG8) : RRSetConfigFailed;
 }
 
 // void XRRSetScreenSize(Display* dpy, Window window, int width, int height, int mmWidth, int mmHeight)
 static void x11_XRRSetScreenSize(CPU* cpu) {
-    kpanic("x11_XRRSetScreenSize");
+    // The single live CRTC commits the framebuffer size when re-enabled.
+    EAX = Success;
 }
 
 // void XRRSelectInput(Display* dpy, Window window, int mask)
 static void x11_XRRSelectInput(CPU* cpu) {
-    kpanic("x11_XRRSelectInput");
+    if (!KSystem::liveWineMonitor) return;
+    const auto display = XServer::getServer()->getDisplayDataByAddressOfDisplay(cpu->memory, ARG1);
+    if (display && ARG2 == display->root)
+        display->randrMonitorMask.store(ARG3, std::memory_order_release);
 }
 
 // RROutput XRRGetOutputPrimary(Display* dpy, Window window)
 static void x11_XRRGetOutputPrimary(CPU* cpu) {
-    kpanic("x11_XRRGetOutputPrimary");
+    EAX = KSystem::liveWineMonitor ? XrrLiveOutput : None;
 }
 
 // XRRProviderResources* XRRGetProviderResources(Display* dpy, Window window)
 static void x11_XRRGetProviderResources(CPU* cpu) {
-    kpanic("x11_XRRGetProviderResources");
+    EAX = KSystem::liveWineMonitor ? XrrLiveProviders(cpu->thread, XServer::getServer()) : 0;
 }
 
 // void XRRFreeProviderResources(XRRProviderResources* resources)
 static void x11_XRRFreeProviderResources(CPU* cpu) {
-    kpanic("x11_XRRFreeProviderResources");
+    if (ARG1) cpu->thread->process->free(ARG1);
 }
 
 // XRRProviderInfo* XRRGetProviderInfo(Display* dpy, XRRScreenResources* resources, RRProvider provider)
 static void x11_XRRGetProviderInfo(CPU* cpu) {
-    kpanic("x11_XRRGetProviderInfo");
+    EAX = 0; // The single monitor does not expose GPU providers.
 }
 
 // void XRRFreeProviderInfo(XRRProviderInfo* provider)
 static void x11_XRRFreeProviderInfo(CPU* cpu) {
-    kpanic("x11_XRRFreeProviderInfo");
+    if (ARG1) cpu->thread->process->free(ARG1);
 }
 
 // Bool XIGetClientPointer(Display* dpy, Window win, int* deviceid)

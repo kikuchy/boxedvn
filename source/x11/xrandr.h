@@ -93,6 +93,38 @@ struct XRRScreenResources {
     U32     modes; // XRRModeInfo*
 };
 
+// RandR 1.4 single-monitor ABI for the opted-in 32-bit Wine lane.
+constexpr U32 XrrLiveEventBase = 90; // Extension types must be below 128.
+constexpr U32 XrrLiveErrorBase = 150;
+constexpr U32 XrrLiveCrtc = 0x200;
+constexpr U32 XrrLiveOutput = 0x201;
+constexpr U32 XrrLiveMaxSize = 4096;
+inline bool XrrValidLiveSize(U32 width, U32 height) {
+    return width >= 2 && height >= 2 && width <= XrrLiveMaxSize && height <= XrrLiveMaxSize;
+}
+inline U32 XrrLiveModeID(U32 width, U32 height) { return (width << 16) | height; }
+
+struct XrrLiveCrtcChange {
+    U32 type, serial, sendEvent, display, window, subtype, crtc, mode;
+    U16 rotation, pad;
+    S32 x, y;
+    U32 width, height;
+};
+struct XrrLiveScreenChange {
+    U32 type, serial, sendEvent, display, window, root, timestamp, configTimestamp;
+    U16 sizeIndex, subpixelOrder, rotation, pad;
+    S32 width, height, mwidth, mheight;
+};
+static_assert(sizeof(XrrLiveCrtcChange) == 52);
+static_assert(sizeof(XrrLiveScreenChange) == 56);
+
+class XServer;
+U32 XrrLiveResources(KThread* thread, XServer* server);
+U32 XrrLiveOutputInfo(KThread* thread, XServer* server, U32 output);
+U32 XrrLiveCrtcInfo(KThread* thread, XServer* server, U32 resources, U32 crtc);
+U32 XrrLiveProviders(KThread* thread, XServer* server);
+U32 XrrSetLiveMode(XServer* server, U32 crtc, U32 mode, U32 rotation);
+
 class XrrData {
 public:
     U32 sizesAddress = 0; // XRRScreenSize*

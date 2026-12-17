@@ -484,6 +484,12 @@ std::vector<std::string> BVNBuildLaunchArguments(
         argv.push_back("-dxvk");
         argv.push_back("1");
     }
+    // This Wine 11/i386 RandR lane changes the guest monitor, not merely
+    // the UIKit view. Fixed modes and accelerated guests keep their policy.
+    if (launch.matchDisplay && launch.runThroughWine && !launch.useFEX64 &&
+        !launch.useDXMT && !launch.enableWineD3DVulkan) {
+        argv.push_back("-live-wine-monitor");
+    }
     if (!launch.workingDirectory.empty()) {
         argv.push_back("-w");
         argv.push_back(launch.workingDirectory);

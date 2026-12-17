@@ -809,6 +809,82 @@ void XServer::updateDisplayScreenSize(U32 width, U32 height) {
 #endif
 }
 
+U32 XServer::liveWineMonitorMode() const {
+    const U32 mode = liveMonitorMode.load(std::memory_order_acquire);
+    if (mode) return mode;
+    const auto screen = KNativeSystem::getScreen();
+    return screen ? XrrLiveModeID(screen->screenWidth(), screen->screenHeight()) : 0;
+}
+
+U32 XServer::launchWineMonitorMode() const {
+    const U32 mode = initialMonitorMode.load(std::memory_order_acquire);
+    return mode ? mode : liveWineMonitorMode();
+}
+
+bool XServer::resizeLiveWineMonitor(U32 width, U32 height) {
+    if (!KSystem::liveWineMonitor || !root || fakeFullScreenWnd ||
+        !XrrValidLiveSize(width, height)) return false;
+    if (root->width() == width && root->height() == height) return true;
+
+    U32 unset = 0;
+    initialMonitorMode.compare_exchange_strong(unset, liveWineMonitorMode());
+    changeScreen(width, height);
+    liveMonitorMode.store(XrrLiveModeID(width, height), std::memory_order_release);
+    liveMonitorGeneration.fetch_add(1, std::memory_order_release);
+
+    std::vector<DisplayDataPtr> subscribers;
+    {
+        BOXEDWINE_CRITICAL_SECTION_WITH_MUTEX(displayMutex);
+        for (const auto& display : displays) {
+            if (display.value->randrMonitorMask.load(std::memory_order_acquire) &
+                (RRCrtcChangeNotifyMask | RRScreenChangeNotifyMask)) {
+                subscribers.push_back(display.value);
+            }
+        }
+    }
+    for (const auto& display : subscribers) {
+        const U32 mask = display->randrMonitorMask.load(std::memory_order_acquire);
+        if (!display->displayAddress || !mask) continue;
+        // Publish after geometry, Xlib Screen and work area agree. Wine's
+        // event handler uses the root XID to find its desktop thread.
+        XEvent event = {};
+        if (mask & RRCrtcChangeNotifyMask) {
+            XrrLiveCrtcChange event32 = {};
+            event32.type = XrrLiveEventBase + RRNotify;
+            event32.serial = display->getNextEventSerial();
+            event32.display = display->displayAddress;
+            event32.window = root->id;
+            event32.subtype = RRNotify_CrtcChange;
+            event32.crtc = XrrLiveCrtc;
+            event32.mode = XrrLiveModeID(width, height);
+            event32.rotation = RR_Rotate_0;
+            event32.width = width;
+            event32.height = height;
+            memcpy(&event, &event32, sizeof(event32));
+            display->putEvent(event);
+        }
+        if (mask & RRScreenChangeNotifyMask) {
+            XrrLiveScreenChange event32 = {};
+            event32.type = XrrLiveEventBase + RRScreenChangeNotify;
+            event32.serial = display->getNextEventSerial();
+            event32.display = display->displayAddress;
+            event32.window = root->id;
+            event32.root = root->id;
+            event32.timestamp = getEventTime();
+            event32.configTimestamp = event32.timestamp;
+            event32.rotation = RR_Rotate_0;
+            event32.width = width;
+            event32.height = height;
+            event32.mwidth = width * 2646 / 10000;
+            event32.mheight = height * 2646 / 10000;
+            memcpy(&event, &event32, sizeof(event32));
+            display->putEvent(event);
+        }
+    }
+    klog_fmt("BOXEDWINE_LIVE_WINE_MONITOR %ux%u subscribers=%u", width, height, (U32)subscribers.size());
+    return true;
+}
+
 void XServer::changeScreen(U32 width, U32 height) {
 	KNativeSystem::changeScreenSize(width, height);
 	root->moveResize(0, 0, width, height);

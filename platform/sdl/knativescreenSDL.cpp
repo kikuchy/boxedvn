@@ -196,6 +196,20 @@ extern "C" bool BVNGuestControlsMapSoftwarePointToWindow(float guestX,
         guestX, guestY, windowX, windowY);
 }
 
+// Main-thread call from the settled UIKit viewport. With a button held, do
+// not change the guest coordinates underneath an active drag/Pencil stroke.
+extern "C" int BVNGuestResizeSoftwareMonitor(U32 width, U32 height) {
+    if (!gIOSActiveScreen || !gIOSActiveScreen->canBltToScreen() ||
+        !KSystem::liveWineMonitor) return -1;
+    if (gIOSActiveScreen->screenWidth() == width &&
+        gIOSActiveScreen->screenHeight() == height) return 0;
+    const U32 buttons = NATIVE_LEFT_BUTTON_MASK | NATIVE_RIGHT_BUTTON_MASK |
+                        NATIVE_MIDDLE_BUTTON_MASK;
+    if (gIOSActiveScreen->getInput()->getInputModifiers() & buttons) return -1;
+    XServer* server = XServer::getServer(true);
+    return server && server->resizeLiveWineMonitor(width, height) ? 1 : -1;
+}
+
 extern "C" bool BVNGuestFitSoftwarePresentation(int width, int height) {
     return gIOSActiveScreen &&
            gIOSActiveScreen->fitIOSSoftwarePresentation(width, height);

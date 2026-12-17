@@ -227,3 +227,174 @@ U32 XrrGetSizes(KThread* thread, const DisplayDataPtr& data, U32 screen, U32 cou
     }
     return data->xrrData->sizesAddress;
 }
+
+namespace {
+struct LiveOutputInfo32 {
+    U32 timestamp, crtc, name;
+    S32 nameLen;
+    U32 mmWidth, mmHeight;
+    U16 connection, subpixelOrder;
+    S32 ncrtc;
+    U32 crtcs;
+    S32 nclone;
+    U32 clones;
+    S32 nmode, npreferred;
+    U32 modes;
+};
+struct LiveCrtcInfo32 {
+    U32 timestamp;
+    S32 x, y;
+    U32 width, height, mode;
+    U16 rotation, pad1;
+    S32 noutput;
+    U32 outputs;
+    U16 rotations, pad2;
+    S32 npossible;
+    U32 possible;
+};
+static_assert(sizeof(XRRModeInfo) == 56 && sizeof(XRRScreenResources) == 32);
+static_assert(sizeof(LiveOutputInfo32) == 56 && sizeof(LiveCrtcInfo32) == 48);
+
+struct LiveModes {
+    U32 mode[10] = {};
+    U32 count = 0;
+    void add(U32 id) {
+        if (!XrrValidLiveSize(id >> 16, id & 0xffff) || count >= 10) return;
+        for (U32 i = 0; i < count; ++i) if (mode[i] == id) return;
+        mode[count++] = id;
+    }
+};
+
+LiveModes liveModes(XServer* server) {
+    LiveModes modes;
+    // Prefer the live mode, while preserving the launch and standard modes.
+    // IDs encode dimensions rather than list indices and never get recycled.
+    modes.add(server->liveWineMonitorMode());
+    modes.add(server->launchWineMonitorMode());
+    for (const auto& size : kStandardModeSizes) {
+        modes.add(XrrLiveModeID(size[0], size[1]));
+    }
+    return modes;
+}
+} // namespace
+
+U32 XrrLiveResources(KThread* thread, XServer* server) {
+    const LiveModes modes = liveModes(server);
+    if (!modes.count) return 0;
+    constexpr U32 nameBytes = 16;
+    const U32 size = sizeof(XRRScreenResources) + 2 * sizeof(U32)
+                   + modes.count * (sizeof(XRRModeInfo) + nameBytes);
+    const U32 addr = thread->process->alloc(thread, size);
+    if (!addr) return 0;
+    const U32 crtcs = addr + sizeof(XRRScreenResources);
+    const U32 outputs = crtcs + sizeof(U32);
+    const U32 entries = outputs + sizeof(U32);
+    const U32 names = entries + modes.count * sizeof(XRRModeInfo);
+    XRRScreenResources res = { server->getEventTime(), server->wineMonitorGeneration(),
+                              1, crtcs, 1, outputs, (S32)modes.count, entries };
+    KMemory* mem = thread->memory;
+    mem->memcpy(addr, &res, sizeof(res));
+    mem->writed(crtcs, XrrLiveCrtc);
+    mem->writed(outputs, XrrLiveOutput);
+    for (U32 i = 0; i < modes.count; ++i) {
+        const U32 width = modes.mode[i] >> 16;
+        const U32 height = modes.mode[i] & 0xffff;
+        char name[nameBytes] = {};
+        const int len = snprintf(name, sizeof(name), "%ux%u", width, height);
+        XRRModeInfo info = {};
+        info.id = modes.mode[i];
+        info.width = info.hTotal = width;
+        info.height = info.vTotal = height;
+        info.dotClock = width * height * XRR_MODE_RATE_PRIMARY;
+        info.name = names + i * nameBytes;
+        info.nameLength = len;
+        mem->memcpy(info.name, name, sizeof(name));
+        mem->memcpy(entries + i * sizeof(info), &info, sizeof(info));
+    }
+    return addr;
+}
+
+U32 XrrLiveOutputInfo(KThread* thread, XServer* server, U32 output) {
+    const LiveModes modes = liveModes(server);
+    if (output != XrrLiveOutput || !modes.count) return 0;
+    const char name[] = "BoxedVN";
+    const U32 addr = thread->process->alloc(thread, sizeof(LiveOutputInfo32) +
+        sizeof(U32) + modes.count * sizeof(U32) + sizeof(name));
+    if (!addr) return 0;
+    const U32 crtc = addr + sizeof(LiveOutputInfo32);
+    const U32 entries = crtc + sizeof(U32);
+    LiveOutputInfo32 info = {};
+    info.timestamp = server->getEventTime();
+    info.crtc = XrrLiveCrtc;
+    info.name = entries + modes.count * sizeof(U32);
+    info.nameLen = sizeof(name) - 1;
+    info.mmWidth = (modes.mode[0] >> 16) * 2646 / 10000;
+    info.mmHeight = (modes.mode[0] & 0xffff) * 2646 / 10000;
+    info.ncrtc = 1;
+    info.crtcs = crtc;
+    info.nmode = modes.count;
+    info.npreferred = 1;
+    info.modes = entries;
+    KMemory* mem = thread->memory;
+    mem->memcpy(addr, &info, sizeof(info));
+    mem->writed(crtc, XrrLiveCrtc);
+    mem->memcpy(entries, modes.mode, modes.count * sizeof(U32));
+    mem->memcpy(info.name, name, sizeof(name));
+    return addr;
+}
+
+U32 XrrLiveCrtcInfo(KThread* thread, XServer* server, U32 resources, U32 crtc) {
+    if (crtc != XrrLiveCrtc) return 0;
+    KMemory* mem = thread->memory;
+    U32 mode = server->liveWineMonitorMode();
+    // Honor the supplied snapshot if a host resize raced the resource and
+    // CRTC calls. Wine will query the latest list on the next notification.
+    if (resources && mem->canRead(resources, sizeof(XRRScreenResources))) {
+        const U32 modes = mem->readd(resources + offsetof(XRRScreenResources, modes));
+        if (modes && mem->canRead(modes, sizeof(XRRModeInfo))) {
+            const U32 first = mem->readd(modes);
+            if (XrrValidLiveSize(first >> 16, first & 0xffff)) mode = first;
+        }
+    }
+    const U32 addr = thread->process->alloc(thread, sizeof(LiveCrtcInfo32) + sizeof(U32));
+    if (!addr) return 0;
+    LiveCrtcInfo32 info = {};
+    info.timestamp = server->getEventTime();
+    info.mode = mode;
+    info.width = mode >> 16;
+    info.height = mode & 0xffff;
+    info.rotation = info.rotations = RR_Rotate_0;
+    info.noutput = info.npossible = 1;
+    info.outputs = info.possible = addr + sizeof(info);
+    mem->memcpy(addr, &info, sizeof(info));
+    mem->writed(info.outputs, XrrLiveOutput);
+    return addr;
+}
+
+U32 XrrLiveProviders(KThread* thread, XServer* server) {
+    // Wine's standard RandR fallback handles a server with zero GPU
+    // providers and reads the single adapter from its screen resources.
+    const U32 addr = thread->process->alloc(thread, 3 * sizeof(U32));
+    if (addr) {
+        U32 providers[] = { server->getEventTime(), 0, 0 };
+        thread->memory->memcpy(addr, providers, sizeof(providers));
+    }
+    return addr;
+}
+
+U32 XrrSetLiveMode(XServer* server, U32 crtc, U32 mode, U32 rotation) {
+    if (crtc != XrrLiveCrtc || rotation != RR_Rotate_0) return RRSetConfigFailed;
+    // Wine temporarily disables, resizes the framebuffer, then re-enables
+    // the only output. The device panel remains attached throughout.
+    if (!mode) return RRSetConfigSuccess;
+    const LiveModes modes = liveModes(server);
+    for (U32 i = 0; i < modes.count; ++i) {
+        if (modes.mode[i] != mode) continue;
+        bool resized = false;
+        KNativeSystem::getCurrentInput()->runOnUiThread([&] {
+            resized = server->resizeLiveWineMonitor(mode >> 16, mode & 0xffff);
+        });
+        return resized ? RRSetConfigSuccess : RRSetConfigFailed;
+    }
+    return RRSetConfigFailed;
+}

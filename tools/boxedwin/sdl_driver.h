@@ -45,6 +45,12 @@ static bool dispatch(KNativeInputSDL& input, std::ifstream& request, const std::
     request >> op;
     SDL_Event ev{};
     if (op == "snap") return capture(path + "frame.bmp");
+    if (op == "resize-monitor") {
+        U32 width = 0, height = 0;
+        if (!(request >> width >> height)) return false;
+        XServer* server = XServer::getServer(true);
+        return server && server->resizeLiveWineMonitor(width, height);
+    }
     if (op == "close-window") {
         XServer* server = XServer::getServer(true);
         return server && server->requestCloseFocusedWindow();

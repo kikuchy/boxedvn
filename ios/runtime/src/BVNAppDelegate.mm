@@ -38,6 +38,8 @@
 #import <objc/runtime.h>
 
 #include <atomic>
+#include "BVNLaunchArguments.h"
+#include "BVNLiveMonitorViewport.h"
 #include <chrono>
 #include <cmath>
 #include <dispatch/dispatch.h>
@@ -184,6 +186,7 @@ static UIView* gGuestPresentationHost = nil;
 static __weak UIView* gActivePresentationHost = nil;
 static UIView* gFullscreenPresentationHost = nil;
 static bool gGuestSoftwareLiveFit = false;
+static boxedvn::LiveMonitorViewport gGuestMonitorViewport;
 
 static bool BVNDirectSoftwareRotationAllowed(void) {
     // Embedded live views keep their existing manual landscape host. Only a
@@ -194,10 +197,12 @@ static bool BVNDirectSoftwareRotationAllowed(void) {
 }
 
 extern "C" bool BVNGuestFitSoftwarePresentation(int width, int height);
+extern "C" int BVNGuestResizeSoftwareMonitor(uint32_t width, uint32_t height);
 
 extern "C" void BVNGuestSetSoftwareLiveFit(bool enabled) {
     NSCAssert(NSThread.isMainThread, @"Set guest presentation policy on main");
     gGuestSoftwareLiveFit = enabled;
+    gGuestMonitorViewport = {};
 }
 extern std::atomic<bool> gLiveKeyboardVisible;
 extern "C" void BVNGuestOverlayInstall(void);
@@ -2611,6 +2616,7 @@ extern "C" bool BVNSyncGuestPresentationGeometry(void) {
         }
         UIView* root = [gAppDelegate superWindowForGuest].rootViewController.view;
         if (root.window == nil) {
+            gGuestMonitorViewport.settled({}, CACurrentMediaTime());
             return false;
         }
         // Read the reparented SDL rendering view, not either UIWindow:
@@ -2620,12 +2626,20 @@ extern "C" bool BVNSyncGuestPresentationGeometry(void) {
         if (!std::isfinite(bounds.width) || !std::isfinite(bounds.height) ||
             bounds.width < 2 || bounds.height < 2 ||
             bounds.width > 8192 || bounds.height > 8192) {
+            gGuestMonitorViewport.settled({}, CACurrentMediaTime());
             return false;
         }
-        if (!BVNGuestFitSoftwarePresentation((int)bounds.width,
-                                             (int)bounds.height)) {
-            return false;
+        const auto observed = BVNDesktopSizeForViewport(bounds.width, bounds.height);
+        const auto stable = gGuestMonitorViewport.settled(observed, CACurrentMediaTime());
+        bool monitorResized = false;
+        if (stable.first && stable.second) {
+            const int result = BVNGuestResizeSoftwareMonitor(stable.first, stable.second);
+            if (result >= 0) gGuestMonitorViewport.applied(stable);
+            monitorResized = result > 0;
         }
+        const bool refitted = BVNGuestFitSoftwarePresentation((int)bounds.width,
+                                                              (int)bounds.height);
+        if (!monitorResized && !refitted) return false;
         BVNGuestOverlayInstall();
         BVNGuestOverlayGeometryDidChange();
         return true;

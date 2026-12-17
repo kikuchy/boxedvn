@@ -120,6 +120,7 @@ public:
     // as its d3d11, dxgi and d3d10core builtins with winemetal beside them.
     BString x64ModuleOverlayPath;
     bool disableHideCursor = false;
+    bool liveWineMonitor = false;
     bool forceRelativeMouse = false;
     bool cacheReads = false;
     bool disableWasmJitForWrittenCode = false;

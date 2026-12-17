@@ -2,7 +2,6 @@
 from pathlib import Path
 import time
 
-from PIL import Image
 
 
 class Driver:
@@ -55,10 +54,15 @@ class Driver:
             raise ValueError("expected -1 or 1")
         self._send(f"wheel {direction}")
 
+    def resize_monitor(self, width, height):
+        self._send(f"resize-monitor {width} {height}")
+
     def close_window(self):
         self._send("close-window")
 
     def snap(self):
+        from PIL import Image
+
         self._send("snap")
         with Image.open(self.path / "frame.bmp") as frame:
             return frame.convert("RGB")

@@ -25,9 +25,13 @@ publish anything or change the default release inputs. See
    iPad display**, then **Launch**. BoxedVN measures the iPad window after
    its orientation settles and reports that virtual monitor size to Wine.
    Maximize SAI with its Windows title-bar button. Keep BoxedVN's overlay
-   display setting at **Fit** for an uncropped workspace. Relaunch SAI
-   after switching orientation or resizing Split View; the resolution is
-   chosen at launch.
+   display setting at **Fit** for an uncropped workspace. Turn off BoxedVN's
+   **Settings → Display → Orientation lock** to rotate the running session.
+   Once the window size settles, the Windows monitor changes resolution without
+   restarting Wine. With the stock Wine window manager settings, a window already
+   maximized may keep its old bounds; restore and maximize it again to use the
+   new work area without closing the canvas. Fixed virtual desktop sizes do not
+   follow the host window.
 
 If iPadOS grabs the top corner, use **BoxedVN menu → Close Windows app**.
 On iPad the draggable menu initially sits near the bottom centre. This sends

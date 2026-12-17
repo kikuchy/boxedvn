@@ -1644,6 +1644,7 @@ std::vector<BString> StartUpArgs::buildArgs() {
     if (this->disableHideCursor) {
         args.push_back(B("-disableHideCursor"));
     }
+    if (this->liveWineMonitor) args.push_back(B("-live-wine-monitor"));
     if (this->forceRelativeMouse) {
         args.push_back(B("-forceRelativeMouse"));
     }
@@ -1731,6 +1732,7 @@ bool StartUpArgs::apply() {
 #endif
     KSystem::disableHideCursor = this->disableHideCursor;
     KSystem::forceRelativeMouse = this->forceRelativeMouse;
+    KSystem::liveWineMonitor = this->liveWineMonitor;
     KSystem::cacheReads = this->cacheReads;
     KSystem::disableWasmJitForWrittenCode = this->disableWasmJitForWrittenCode;
     KSystem::interpreterAnonymousExecutable =
@@ -2497,6 +2499,8 @@ bool StartUpArgs::parseStartupArgs(int argc, const char **argv) {
             i++;
         } else if (!strcmp(argv[i], "-disableHideCursor")) {
             this->disableHideCursor = true;
+        } else if (!strcmp(argv[i], "-live-wine-monitor")) {
+            this->liveWineMonitor = true;
         } else if (!strcmp(argv[i], "-forceRelativeMouse")) {
             this->forceRelativeMouse = true;
         }  else if (!strcmp(argv[i], "-cacheReads")) {

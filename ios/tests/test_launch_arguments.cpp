@@ -1,3 +1,4 @@
+#include "../runtime/src/BVNLiveMonitorViewport.h"
 /*
  * BoxedVN - launch command regression tests.
  * GPLv2; see license.txt.
@@ -787,4 +788,47 @@ BOXEDVN_TEST(adaptive_desktop_preserves_iPad_viewport_aspect_and_caps_pixels) {
     const auto missing = BVNDesktopSizeForViewport(0, 744);
     CHECK_EQ(missing.first, 0u);
     CHECK_EQ(missing.second, 0u);
+}
+
+BOXEDVN_TEST(live_monitor_argument_is_only_for_matched_software_wine) {
+    BVNLaunchConfiguration launch;
+    launch.runThroughWine = true;
+    launch.matchDisplay = true;
+    const auto live = [](const BVNLaunchConfiguration& value) {
+        const auto args = BVNBuildLaunchArguments(value);
+        return std::count(args.begin(), args.end(), "-live-wine-monitor");
+    };
+    CHECK(live(launch) == 1);
+    launch.matchDisplay = false;
+    CHECK(live(launch) == 0);
+    launch.matchDisplay = true;
+    launch.useFEX64 = true;
+    CHECK(live(launch) == 0);
+    launch.useFEX64 = false;
+    launch.useDXMT = true;
+    CHECK(live(launch) == 0);
+    launch.useDXMT = false;
+    launch.enableWineD3DVulkan = true;
+    CHECK(live(launch) == 0);
+    launch.enableWineD3DVulkan = false;
+    launch.runThroughWine = false;
+    CHECK(live(launch) == 0);
+}
+
+BOXEDVN_TEST(live_monitor_viewport_waits_for_layout_and_deduplicates) {
+    boxedvn::LiveMonitorViewport policy;
+    using Size = boxedvn::LiveMonitorViewport::Size;
+    const Size portrait{960, 1372}, landscape{1372, 960}, empty{};
+    CHECK(policy.settled(portrait, 1.00) == empty);
+    CHECK(policy.settled(landscape, 1.10) == empty);
+    CHECK(policy.settled(landscape, 1.22) == empty);
+    CHECK(policy.settled(landscape, 1.32) == landscape);
+    // A captured guest pointer can defer the resize; retain the candidate.
+    CHECK(policy.settled(landscape, 1.35) == landscape);
+    policy.applied(landscape);
+    CHECK(policy.settled(landscape, 1.50) == empty);
+    CHECK(policy.settled(portrait, 1.60) == empty);
+    CHECK(policy.settled(empty, 1.70) == empty);
+    CHECK(policy.settled(portrait, 2.00) == empty);
+    CHECK(policy.settled(portrait, 2.22) == portrait);
 }

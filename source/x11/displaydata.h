@@ -84,6 +84,7 @@ public:
 	KProcessWeakPtr process;
 	U32 processId;
 	XrrData* xrrData = nullptr;
+	std::atomic<U32> randrMonitorMask{0};
 
 #ifdef BOXEDWINE_MULTI_THREADED
 	BOXEDWINE_MUTEX mutex;
