@@ -52,6 +52,28 @@ to receive the press before the WinTab release and verifies all pressure
 samples and the final hover in order. This checks input ordering after a
 stall, not the cause of a pause in any particular application.
 
+### Japanese preview: check the New Canvas path
+
+The **2026-07-02b 32-bit Japanese** ZIP from the same SYSTEMAX release
+has SHA-256 `cdf50af7740a5a0d7b13b2a9d48b837de9937382f29c99513ab290183d9cb355`.
+For a Linux interpreter with test input enabled, run:
+
+```sh
+scripts/test-sai-new-canvas.sh build/boxedwin TinyCore15Wine11.0.zip sai2-20260702b-32bit-ja.zip native
+scripts/test-sai-new-canvas.sh build/boxedwin TinyCore15Wine11.0.zip sai2-20260702b-32bit-ja.zip builtin
+```
+
+The fresh 1024×768 fixtures click File → New and then OK, verify the white
+canvas and new ink, open a second New dialog and cancel it, then verify
+normal discard and shutdown. Each run checks Wine's module-load trace to
+distinguish the native BoxedVN WinTab DLL from Wine's built-in DLL rather
+than inferring the driver from a setting or filename. Here the built-in
+DLL is the no-BoxedVN-WinTab control, not a hardware input test. Missing
+Japanese glyphs in an unmodified prefix do not invalidate this geometry
+test. Use the separately captured Simulator session log for symptoms that
+do not reproduce in Linux; its UIKit and Metal rendering paths are not
+exercised here.
+
 ### Reproduce input losses without waiting between strokes
 
 The two burst modes send the same timed gestures as `grid`, but never wait
