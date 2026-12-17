@@ -249,6 +249,31 @@ final class AppModel: ObservableObject {
         return "\(source) · \(url.lastPathComponent) (\(sizeText))"
     }
 
+    /// The setup wizard installs only if no imported or bundled runtime is
+    /// active. Share the import lock and never replace a user-supplied ZIP.
+    func downloadWine11() async throws {
+        guard rootFilesystem == nil else { return }
+        guard !isInstallingRootFilesystem else {
+            throw Wine11Archive.DownloadError.setupBusy
+        }
+        guard let directory = Storage.rootFilesystems else {
+            throw Wine11Archive.DownloadError.storageUnavailable
+        }
+
+        isInstallingRootFilesystem = true
+        defer { isInstallingRootFilesystem = false }
+        let downloaded = try await Wine11Archive.download()
+        defer { try? FileManager.default.removeItem(at: downloaded) }
+        try Task.checkCancellation()
+        guard rootFilesystem == nil else { return }
+
+        // Like the manual import, use Application Support, not Caches. Moving
+        // the verified file into place does not overwrite an existing runtime.
+        let target = directory.appendingPathComponent("boxedwine.zip")
+        try FileManager.default.moveItem(at: downloaded, to: target)
+        Log.write("Pinned Wine 11 runtime downloaded and verified.", category: "rootfs")
+    }
+
     /// - Parameter movingSource: true when `url` is already inside the app's
     ///   own sandbox (the Documents folder), where the file can simply be
     ///   moved instead of copied - instant on the same volume, and it avoids

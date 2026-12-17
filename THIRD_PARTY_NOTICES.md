@@ -144,8 +144,10 @@ These are upstream Boxedwine's own builds and contain a Tiny Core Linux
 userland plus a 32-bit **Wine** (LGPL v2.1+), each component under its own
 licence.
 
-**BoxedVN does not redistribute them.** They are downloaded by the developer or
-the user. The contents have **not** been reviewed for redistribution, so:
+**BoxedVN does not redistribute them.** For a build without a root filesystem,
+the optional first-launch setup downloads the pinned Wine 11 archive directly
+from Boxedwine.org after the user chooses to download it. Manual import remains
+available. The contents have **not** been reviewed for redistribution, so:
 
 - CI builds never bundle a root filesystem.
 - No public release should bundle one until that review has happened.

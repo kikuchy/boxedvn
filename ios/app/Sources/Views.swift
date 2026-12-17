@@ -127,6 +127,8 @@ struct RootView: View {
     /// belongs to this window's root view controller, which is the hosting
     /// controller for this view, so it is expressed here.
     @State private var guestFullscreen = false
+    @State private var showingWine11Setup = false
+    @AppStorage("BoxedVN.wine11SetupSkipped") private var wine11SetupSkipped = false
 
     private let fullscreenChanges = NotificationCenter.default.publisher(
         for: Notification.Name("BVNGuestLiveViewFullscreenDidChange"))
@@ -138,7 +140,17 @@ struct RootView: View {
         }
         .statusBarHidden(guestFullscreen)
         .persistentSystemOverlays(guestFullscreen ? .hidden : .automatic)
-        .onAppear { guestFullscreen = BVNGuestLiveViewIsFullscreen() }
+        .onAppear {
+            guestFullscreen = BVNGuestLiveViewIsFullscreen()
+            if model.rootFilesystem == nil && !wine11SetupSkipped {
+                showingWine11Setup = true
+            }
+        }
+        .sheet(isPresented: $showingWine11Setup) {
+            Wine11SetupView {
+                wine11SetupSkipped = true
+            }
+        }
         .onReceive(fullscreenChanges) { _ in
             guestFullscreen = BVNGuestLiveViewIsFullscreen()
         }
@@ -1584,6 +1596,7 @@ struct SettingsView: View {
     private var fillCropPercent = 5.0
     @AppStorage("BoxedVN.joystick.arrowKeys") private var joystickArrowKeys = false
     @State private var showingRootFilesystemImporter = false
+    @State private var showingWine11Setup = false
 
     var body: some View {
         List {
@@ -1674,6 +1687,9 @@ struct SettingsView: View {
                         Text("Installing…")
                     }
                 } else {
+                    if model.rootFilesystem == nil {
+                        Button("Set Up Wine 11…") { showingWine11Setup = true }
+                    }
                     Button("Import root filesystem ZIP…") {
                         showingRootFilesystemImporter = true
                     }
@@ -1722,6 +1738,7 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Settings")
+        .sheet(isPresented: $showingWine11Setup) { Wine11SetupView() }
         .sheet(isPresented: $showingRootFilesystemImporter) {
             DocumentImportPicker(
                 contentTypes: zipImportContentTypes,

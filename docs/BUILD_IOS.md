@@ -142,21 +142,35 @@ Wine 11.0 is the default. The older Wine 10.0 archive predates Wine 10.11's
 upstream fix for Song of Saya's `RtlpWaitForCriticalSection` hang and is kept
 only as an explicit compatibility fallback.
 
-**Two ways to get it onto the device:**
+**Three ways to get it onto the device:**
 
 1. **Bundled.** Run `scripts/fetch-rootfs.sh --bundle` before
    `scripts/build-ios.sh`. The archive is copied into `ios/app/Bundled/` and
    ends up inside the `.app`. This makes the IPA several hundred megabytes.
    A bundled root is authoritative and takes precedence over an older archive
    already imported into Application Support.
-2. **Imported.** Build without `--bundle` (the default). The app starts with no
-   root filesystem, says so, and offers **Settings → Import root filesystem
-   ZIP…**. Copy the archive to the device through Files first. This keeps the
-   IPA small and is the recommended development workflow.
+2. **Setup wizard (default).** A build without a root filesystem opens **Wine
+   11 Setup** on first launch. Choose **Download Wine 11** to fetch the pinned
+   Boxedwine archive directly from Boxedwine.org (about 217 MB); the app
+   verifies its size and SHA-256 before installing it. **Skip for Now** stops
+   automatic prompts. To restart setup, open **Settings → Root filesystem →
+   Set Up Wine 11…**. An existing imported or bundled runtime suppresses the
+   prompt and is never overwritten by the wizard.
+3. **Imported.** For offline setup or an older runtime, copy the archive to
+   the device through Files and use **Settings → Import root filesystem ZIP…**.
 
 CI builds do **not** bundle a root filesystem. The contents have not been
 license-reviewed for redistribution, and until they have, no public release
 should ship one.
+
+On macOS, run `./scripts/test-wine11-archive.sh` for offline tests of the
+download verifier. To check the UI in a fresh Simulator installation, open the
+wizard with no root filesystem, skip it, relaunch and verify the library opens
+directly. Reopen setup from Settings and check that cancelling or losing the
+connection does not install anything. Retry online; after setup reports success,
+Settings should show the installed root filesystem and the app should not
+reopen the wizard on launch. An existing imported or bundled runtime should
+also bypass setup.
 
 ### Local-use runtime assets
 

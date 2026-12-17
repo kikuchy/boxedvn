@@ -62,6 +62,7 @@ check "at least one root filesystem is pinned" \
     test "${#BOXEDVN_ROOTFS_ENTRIES[@]}" -ge 1
 
 seen_default=0
+wizard_pin="$(cat "${SCRIPT_DIR}/../ios/app/Sources/Wine11Archive.swift")"
 for entry in "${BOXEDVN_ROOTFS_ENTRIES[@]}"; do
     IFS='|' read -r id url sha256 bytes description <<<"${entry}"
     check "rootfs '${id}': id is non-empty"        test -n "${id}"
@@ -73,6 +74,14 @@ for entry in "${BOXEDVN_ROOTFS_ENTRIES[@]}"; do
     # A "latest" or otherwise mutable URL would defeat the whole point.
     check "rootfs '${id}': URL is not mutable" \
         bash -c "! grep -Eqi '(latest|master|main|nightly)' <<<'${url}'"
+    if [[ "${id}" == "wine11" ]]; then
+        check "Wine 11 setup URL matches the download pin" \
+            grep -Fq "URL(string: \"${url}\")" <<<"${wizard_pin}"
+        check "Wine 11 setup SHA-256 matches the download pin" \
+            grep -Fq "static let sha256 = \"${sha256}\"" <<<"${wizard_pin}"
+        check "Wine 11 setup file size matches the download pin" \
+            grep -Fxq "    static let size: Int64 = ${bytes}" <<<"${wizard_pin}"
+    fi
     if [[ "${id}" == "${BOXEDVN_ROOTFS_DEFAULT}" ]]; then
         seen_default=1
     fi
