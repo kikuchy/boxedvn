@@ -773,3 +773,18 @@ BOXEDVN_TEST(ia32_launch_is_left_on_the_default_prefix) {
     // And it still enters Wine through the 32-bit loader.
     CHECK(std::find(actual.begin(), actual.end(), "/bin/wine") != actual.end());
 }
+
+BOXEDVN_TEST(adaptive_desktop_preserves_iPad_viewport_aspect_and_caps_pixels) {
+    const auto portrait = BVNDesktopSizeForViewport(744, 1133);
+    CHECK_EQ(portrait.first, 960u);
+    CHECK_EQ(portrait.second, 1462u);
+    const auto landscape = BVNDesktopSizeForViewport(1133, 744);
+    CHECK_EQ(landscape.first, portrait.second);
+    CHECK_EQ(landscape.second, portrait.first);
+    const auto split = BVNDesktopSizeForViewport(320, 1200);
+    CHECK_EQ(split.first, 546u);
+    CHECK_EQ(split.second, 2048u);
+    const auto missing = BVNDesktopSizeForViewport(0, 744);
+    CHECK_EQ(missing.first, 0u);
+    CHECK_EQ(missing.second, 0u);
+}

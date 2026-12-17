@@ -186,52 +186,42 @@ U32 XrrGetSizes(KThread* thread, const DisplayDataPtr& data, U32 screen, U32 cou
     }
     U32 desktopCx = 0;
     U32 desktopCy = 0;
-    U32 count = 3;
     KNativeSystem::getScreenDimensions(&desktopCx, &desktopCy);
+    KNativeScreenPtr screenSizes = KNativeSystem::getScreen();
+    const U32 activeCx = screenSizes->screenWidth();
+    const U32 activeCy = screenSizes->screenHeight();
 
-    if (desktopCx > 1600) {
-        count++;
-    }
-    if (desktopCx && desktopCx > 1600 && desktopCy > 1200) {
-        count++;
-    }
-    if (desktopCx && desktopCx > 1280 && desktopCy > 1024) {
-        count++;
-    }
+    // Wine 32-bit uses the RandR 1.1 dimensions for its Windows monitor.
+    // Keep the active guest mode in the list: when arbitrary sizes (including
+    // portrait iPads) were missing, XrrConfigCurrentConfiguration returned
+    // index zero and Wine maximized windows to that unrelated desktop.
+    U32 modes[7][2] = {};
+    U32 count = 0;
+    const auto add = [&](U32 width, U32 height) {
+        if (!width || !height) return;
+        for (U32 i = 0; i < count; ++i) {
+            if (modes[i][0] == width && modes[i][1] == height) return;
+        }
+        modes[count][0] = width;
+        modes[count++][1] = height;
+    };
+    add(activeCx, activeCy);
+    if (desktopCx > 1600) add(desktopCx, desktopCy);
+    if (desktopCx > 1600 && desktopCy > 1200) add(1600, 1200);
+    if (desktopCx > 1280 && desktopCy > 1024) add(1280, 1024);
+    add(1024, 768);
+    add(800, 600);
+    add(640, 480);
+
     U32 sizes = thread->process->alloc(thread, sizeof(XRRScreenSize) * count);
-    
     data->xrrData->sizesAddress = sizes;
     data->xrrData->sizesCount = count;
-    if (desktopCx > 1600) {
-        memory->writed(sizes, desktopCx); sizes += 4;
-        memory->writed(sizes, desktopCy); sizes += 4;
+    for (U32 i = 0; i < count; ++i) {
+        memory->writed(sizes, modes[i][0]); sizes += 4;
+        memory->writed(sizes, modes[i][1]); sizes += 4;
         memory->writed(sizes, 0); sizes += 4;
         memory->writed(sizes, 0); sizes += 4;
     }
-    if (desktopCx && desktopCx > 1600 && desktopCy > 1200) {
-        memory->writed(sizes, 1600); sizes += 4;
-        memory->writed(sizes, 1200); sizes += 4;
-        memory->writed(sizes, 0); sizes += 4;
-        memory->writed(sizes, 0); sizes += 4;
-    }
-    if (desktopCx && desktopCx > 1280 && desktopCy > 1024) {
-        memory->writed(sizes, 1280); sizes += 4;
-        memory->writed(sizes, 1024); sizes += 4;
-        memory->writed(sizes, 0); sizes += 4;
-        memory->writed(sizes, 0); sizes += 4;
-    }
-    memory->writed(sizes, 1024); sizes += 4;
-    memory->writed(sizes, 768); sizes += 4;
-    memory->writed(sizes, 0); sizes += 4;
-    memory->writed(sizes, 0); sizes += 4;
-    memory->writed(sizes, 800); sizes += 4;
-    memory->writed(sizes, 600); sizes += 4;
-    memory->writed(sizes, 0); sizes += 4;
-    memory->writed(sizes, 0); sizes += 4;
-    memory->writed(sizes, 640); sizes += 4;
-    memory->writed(sizes, 480); sizes += 4;
-    memory->writed(sizes, 0); sizes += 4;
-    memory->writed(sizes, 0);
     if (countAddress) {
         memory->writed(countAddress, data->xrrData->sizesCount);
     }

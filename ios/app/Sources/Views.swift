@@ -1116,32 +1116,14 @@ struct GameDetailView: View {
                                "1600x1200", "1920x1080"]
     private let renderers = ["automatic", "wined3d", "dxvk"]
 
-    // Keep a saved display-sized desktop selectable after the next launch,
-    // even when the current orientation or Split View size has changed.
+    private let adaptiveDisplay = "Match iPad display"
+
+    // Fixed custom sizes remain selectable; the adaptive choice is measured
+    // by the runtime after the guest's orientation has settled.
     private var availableResolutions: [String] {
-        resolutions.contains(resolution) ? resolutions : resolutions + [resolution]
-    }
-
-    @MainActor
-    private func matchIPadDisplay() {
-        guard let window = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .filter({ $0.activationState == .foregroundActive })
-            .flatMap({ $0.windows })
-            .first(where: { $0.isKeyWindow }) else { return }
-        let bounds = window.bounds
-        let insets = window.safeAreaInsets
-        let width = bounds.width - (bounds.width > bounds.height ? insets.left + insets.right : 0)
-        let height = bounds.height
-        guard width >= 1, height >= 1 else { return }
-
-        // Follow the viewport aspect without using the Retina pixel count.
-        // Keep the short side usable for desktop UI and cap the long side.
-        let scale = min(960 / min(width, height), 2048 / max(width, height))
-        let w = Int((width * scale / 2).rounded()) * 2
-        let h = Int((height * scale / 2).rounded()) * 2
-        guard w > 0, h > 0 else { return }
-        resolution = "\(w)x\(h)"
+        var choices = resolutions
+        if UIDevice.current.userInterfaceIdiom == .pad { choices.insert(adaptiveDisplay, at: 1) }
+        return choices.contains(resolution) ? choices : choices + [resolution]
     }
 
     var body: some View {
@@ -1190,7 +1172,8 @@ struct GameDetailView: View {
                     if !argumentsText.contains("--bvn-locale=") {
                         argumentsText += "\n--bvn-locale=ja"
                     }
-                    resolution = "1024x768"
+                    resolution = UIDevice.current.userInterfaceIdiom == .pad
+                        ? adaptiveDisplay : "1024x768"
                 }
                 Button("Import input and access settings") { importingProfile = true }
                 ShareLink(item: profile.json) { Text("Export settings as JSON text") }
@@ -1226,9 +1209,8 @@ struct GameDetailView: View {
                 Picker("Virtual desktop", selection: $resolution) {
                     ForEach(availableResolutions, id: \.self) { Text($0) }
                 }
-                if UIDevice.current.userInterfaceIdiom == .pad {
-                    Button("Match iPad display") { matchIPadDisplay() }
-                    Text("Match the current iPad window before launch, then maximize the Windows app.")
+                if resolution == adaptiveDisplay {
+                    Text("The virtual desktop follows the iPad window size each time you launch.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -1276,7 +1258,9 @@ struct GameDetailView: View {
                 GameLibrary.environment(for: game).joined(separator: "\n")
             renderer = renderers.contains(game.renderer)
                 ? game.renderer : "automatic"
-            if game.requestedWidth > 0 && game.requestedHeight > 0 {
+            if profile.matchIPadDisplay == true {
+                resolution = adaptiveDisplay
+            } else if game.requestedWidth > 0 && game.requestedHeight > 0 {
                 resolution = "\(game.requestedWidth)x\(game.requestedHeight)"
             }
             let directory = game.contentDirectory
@@ -1342,7 +1326,6 @@ struct GameDetailView: View {
 
     @discardableResult
     private func save() -> Bool {
-        profile.save(game.id)
         let arguments = argumentsText
             .split(separator: "\n", omittingEmptySubsequences: true)
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -1370,6 +1353,8 @@ struct GameDetailView: View {
                 workingDirectory: workingDirectory, renderer: renderer,
                 arguments: arguments, environment: environment,
                 width: width, height: height)
+            profile.matchIPadDisplay = resolution == adaptiveDisplay
+            profile.save(game.id)
             saveError = nil
             model.reloadGames()
             return true

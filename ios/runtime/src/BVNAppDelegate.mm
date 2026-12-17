@@ -1128,6 +1128,20 @@ extern "C" UIView* BVNGuestPresentationHostView(void) {
     return gActivePresentationHost ?: gGuestPresentationHost;
 }
 
+extern "C" CGSize BVNGuestLaunchViewportSize(void) {
+    NSCAssert(NSThread.isMainThread, @"Measure the settled guest viewport on main");
+    UIView* host = BVNGuestPresentationHostView();
+    UIView* layout = host.window != nil ? host : gAppDelegate.libraryWindow;
+    if (layout == nil) return CGSizeZero;
+    CGSize size = layout.bounds.size;
+    // Match the presentation code's horizontal-only inset in landscape.
+    // iPads with no cut-out normally have zero horizontal insets.
+    if (size.width > size.height) {
+        size.width -= layout.safeAreaInsets.left + layout.safeAreaInsets.right;
+    }
+    return size;
+}
+
 extern "C" bool BVNGuestLiveViewIsFullscreen(void) {
     return gAppDelegate.liveViewFullscreen == YES;
 }

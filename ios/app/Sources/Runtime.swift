@@ -850,6 +850,7 @@ enum Session {
                                             }
                                         request.width = width
                                         request.height = height
+                                        request.matchDisplay = profile.matchIPadDisplay == true
                                         request.bitsPerPixel = 32
                                         request.allowInternet = profile.network
                                         request.tabletEnabled = profile.tablet

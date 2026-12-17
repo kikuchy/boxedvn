@@ -61,6 +61,7 @@ struct BVNLaunchConfiguration {
     uint32_t width = 0;
     uint32_t height = 0;
     uint32_t bitsPerPixel = 0;
+    bool matchDisplay = false;
     bool allowInternet = false;
     bool tabletEnabled = false;
     bool drawingGestures = false;
@@ -89,6 +90,11 @@ struct BVNLaunchConfiguration {
     // reconstructed from the source.
     std::string rendererReason;
 };
+
+/// Chooses a bounded virtual desktop that matches the measured presentation
+/// aspect without multiplying dimensions by the device's Retina scale.
+/// Zero dimensions indicate invalid input and leave the fixed size intact.
+std::pair<uint32_t, uint32_t> BVNDesktopSizeForViewport(double width, double height);
 
 /// A launch-settings line asking for one guest module to run through the
 /// interpreter instead of the ARM64 JIT: `--bvn-interpret=<name>`, repeatable.

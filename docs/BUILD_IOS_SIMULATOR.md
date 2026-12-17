@@ -21,12 +21,17 @@ publish anything or change the default release inputs. See
    that container's `Files` directory. Use **Programs → Scan again →
    sai2.exe → Add to Home**. Open that shortcut from the home screen.
    The container's upper **Run program…** button uses Wine64 instead.
-3. In the shortcut's **Launch settings**, press **Match iPad display**
-   in the orientation and window size you intend to draw in, and then
-   **Launch**. Maximize SAI in Windows; in the BoxedVN overlay, use
-   **Display: fit aspect** to avoid distortion and cropping. If switching
-   between portrait and landscape, quit SAI and match the display again.
-   This changes the desktop size at launch, not a running Windows session.
+3. In the shortcut's **Launch settings → Virtual desktop**, select **Match
+   iPad display**, then **Launch**. BoxedVN measures the iPad window after
+   its orientation settles and reports that virtual monitor size to Wine.
+   Maximize SAI with its Windows title-bar button. Keep BoxedVN's overlay
+   display setting at **Fit** for an uncropped workspace. Relaunch SAI
+   after switching orientation or resizing Split View; the resolution is
+   chosen at launch.
+
+The Linux `scripts/test-wine-monitor-size.sh` probe checks that Win32 sees
+the full monitor **and** work area for a custom portrait resolution,
+not just the root size reported by Boxedwine.
 
 If the font was not bundled, for Japanese labels add
 [Noto Sans CJK JP Regular](https://github.com/notofonts/noto-cjk/blob/main/Sans/OTF/Japanese/NotoSansCJKjp-Regular.otf)

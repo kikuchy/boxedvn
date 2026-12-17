@@ -5,6 +5,8 @@ struct AppProfile: Codable {
     var gestures = false
     var network = false
     var shareFiles = false
+    // Optional so older saved/imported profiles keep all their settings.
+    var matchIPadDisplay: Bool?
 
     static let drawing = AppProfile(tablet: true, gestures: true)
 

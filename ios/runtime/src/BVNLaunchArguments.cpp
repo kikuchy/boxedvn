@@ -14,7 +14,20 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
+
+std::pair<uint32_t, uint32_t> BVNDesktopSizeForViewport(double width, double height) {
+    if (!std::isfinite(width) || !std::isfinite(height) ||
+        width < 1.0 || height < 1.0) {
+        return {0, 0};
+    }
+    const double scale = std::min(960.0 / std::min(width, height),
+                                  2048.0 / std::max(width, height));
+    const auto w = static_cast<uint32_t>(std::lround(width * scale / 2.0)) * 2;
+    const auto h = static_cast<uint32_t>(std::lround(height * scale / 2.0)) * 2;
+    return w >= 2 && h >= 2 ? std::make_pair(w, h) : std::make_pair(0u, 0u);
+}
 
 namespace {
 

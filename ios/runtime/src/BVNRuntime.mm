@@ -71,6 +71,7 @@ extern "C" void BVNFrontendShowLibrary(void);
 extern "C" void BVNFrontendHideLibrary(void);
 extern "C" void BVNPrepareGuestPresentation(dispatch_block_t completion);
 extern "C" void BVNFinishGuestPresentation(void);
+extern "C" CGSize BVNGuestLaunchViewportSize(void);
 
 namespace {
 
@@ -411,6 +412,7 @@ bool acceptLaunchLocked(const BVNLaunchRequest* request, std::string& error) {
     launch.width = request->width;
     launch.height = request->height;
     launch.bitsPerPixel = request->bitsPerPixel;
+    launch.matchDisplay = request->matchDisplay;
     launch.allowInternet = request->allowInternet;
     launch.tabletEnabled = request->tabletEnabled;
     launch.drawingGestures = request->drawingGestures;
@@ -1312,10 +1314,23 @@ extern "C" bool BVNRuntimeRequestLaunch(const BVNLaunchRequest* request,
                             SDL_iPhoneSetEventPump(SDL_FALSE);
                             BVNFinishGuestPresentation();
                         };
-                        if (launch.useDXMT &&
+                        BVNLaunchConfiguration settledLaunch = launch;
+                        if (settledLaunch.matchDisplay) {
+                            const CGSize viewport = BVNGuestLaunchViewportSize();
+                            const auto size = BVNDesktopSizeForViewport(
+                                viewport.width, viewport.height);
+                            if (size.first && size.second) {
+                                settledLaunch.width = size.first;
+                                settledLaunch.height = size.second;
+                                BVNLogWrite(BVNLogLevelInfo, "graphics",
+                                    ("Matched iPad display: " + std::to_string(size.first)
+                                      + "x" + std::to_string(size.second)).c_str());
+                            }
+                        }
+                        if (settledLaunch.useDXMT &&
                             !BVNDXMTDisplayPrepare(
-                                launch.width ? launch.width : 1280,
-                                launch.height ? launch.height : 720)) {
+                                settledLaunch.width ? settledLaunch.width : 1280,
+                                settledLaunch.height ? settledLaunch.height : 720)) {
                             setLastError("The DXMT Metal presentation layer could "
                                          "not be prepared.");
                             setState(BVNRuntimeStateFailed);
@@ -1335,7 +1350,7 @@ extern "C" bool BVNRuntimeRequestLaunch(const BVNLaunchRequest* request,
                                      (unsigned long long)(monotonicMilliseconds() - sessionEntry));
                             BVNLogWrite(BVNLogLevelInfo, "runtime", message);
                         });
-                        runSession(launch);
+                        runSession(settledLaunch);
                         BVNRuntimeNoteMainPhase("idle");
                         releaseGuestPresentation();
                     });

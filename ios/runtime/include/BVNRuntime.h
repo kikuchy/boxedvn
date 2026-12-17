@@ -368,6 +368,7 @@ typedef struct {
 
     // Emulated colour depth: 16 or 32.  Zero means Boxedwine's default.
     uint32_t bitsPerPixel;
+    bool matchDisplay; // measure the host viewport after orientation settles
 
     bool allowInternet;
     bool tabletEnabled;
