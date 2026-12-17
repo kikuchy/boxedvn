@@ -166,14 +166,15 @@ GameManifest buildManifest(const std::string& id,
                            const std::string& contentDirectory,
                            const std::vector<DiscoveredExecutable>& discovered,
                            const std::string& selectedExecutable,
-                           int64_t importedAtUnixSeconds) {
+                           int64_t importedAtUnixSeconds,
+                           const std::string& winePrefix) {
     GameManifest manifest;
     manifest.schemaVersion = kManifestSchemaVersion;
     manifest.id = id;
     manifest.title = title;
     manifest.contentDirectory = contentDirectory;
     manifest.backend = toString(RuntimeBackendID::BoxedwineX86);
-    manifest.winePrefix = id;
+    manifest.winePrefix = winePrefix.empty() ? id : winePrefix;
     manifest.importedAtUnixSeconds = importedAtUnixSeconds;
 
     for (const DiscoveredExecutable& entry : discovered) {

@@ -49,7 +49,8 @@ GameManifest buildManifest(const std::string& id,
                            const std::string& contentDirectory,
                            const std::vector<DiscoveredExecutable>& discovered,
                            const std::string& selectedExecutable,
-                           int64_t importedAtUnixSeconds);
+                           int64_t importedAtUnixSeconds,
+                           const std::string& winePrefix = "");
 
 // Derives a filesystem-safe identifier from a user-visible title.  The result
 // is lowercase ASCII, digits and '-', never empty, and never longer than 64

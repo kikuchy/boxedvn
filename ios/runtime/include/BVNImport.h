@@ -125,14 +125,15 @@ bool BVNLooksLikeInstalledGameExecutable(const char* relativePath);
 // `capacity` bytes including the terminator.
 void BVNMakeIdentifier(const char* title, char* out, size_t capacity);
 
-// Writes a manifest for a freshly imported game to
-// <contentDirectory>/../manifest.json.  Returns false and fills `error` on
-// failure.
+// Writes a manifest at manifestPath. A null selectedExecutable auto-selects
+// the first runnable file; a null winePrefix uses the manifest identifier.
+// Returns false and fills error on failure.
 bool BVNManifestWriteForImport(const char* manifestPath,
                                const char* identifier,
                                const char* title,
                                const char* contentDirectory,
                                const char* selectedExecutable,
+                               const char* winePrefix,
                                const BVNDiscoveredExecutable* discovered,
                                size_t discoveredCount,
                                int64_t importedAtUnixSeconds,

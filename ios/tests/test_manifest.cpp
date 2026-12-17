@@ -255,3 +255,18 @@ BOXEDVN_TEST(build_manifest_leaves_selection_empty_when_nothing_is_runnable) {
     CHECK_EQ(manifest.selectedExecutable, std::string());
     CHECK_EQ(manifest.discoveredExecutables.size(), size_t(1));
 }
+
+BOXEDVN_TEST(container_shortcut_manifest_keeps_prefix_distinct_from_executable) {
+    DiscoveredExecutable executable;
+    executable.relativePath = "SAI/sai2.exe";
+    executable.info.runnable = true;
+    const auto created = buildManifest(
+        "sai-shortcut", "SAI", "../../Containers/2/Files",
+        {executable}, "", 1770000000, "container-2");
+    const auto parsed = parseManifest(serialiseManifest(created));
+    CHECK_EQ(parsed.ok, true);
+    CHECK_EQ(parsed.manifest.id, std::string("sai-shortcut"));
+    CHECK_EQ(parsed.manifest.winePrefix, std::string("container-2"));
+    CHECK_EQ(parsed.manifest.selectedExecutable, std::string("SAI/sai2.exe"));
+    CHECK_EQ(parsed.manifest.contentDirectory, std::string("../../Containers/2/Files"));
+}

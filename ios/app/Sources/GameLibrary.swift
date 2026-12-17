@@ -476,7 +476,8 @@ enum GameLibrary {
                              summary: inout BVNManifestSummary) -> Game {
         let identifier = cString(&summary.identifier, Int(BVN_MAX_SHORT))
         let title = cString(&summary.title, Int(BVN_MAX_PATH))
-        let winePrefix = cString(&summary.winePrefix, Int(BVN_MAX_SHORT))
+        let storedWinePrefix = cString(&summary.winePrefix, Int(BVN_MAX_SHORT))
+        var winePrefix = storedWinePrefix.isEmpty ? identifier : storedWinePrefix
         let storedContent = cString(
             &summary.contentDirectory, Int(BVN_MAX_PATH))
         let importedContent = directory.appendingPathComponent(
@@ -495,6 +496,8 @@ enum GameLibrary {
             contentDirectory = stagedContent
         } else if storedPath.hasSuffix("/home/username/.wine/drive_c"),
                   let prefixes = Storage.winePrefixes {
+            winePrefix = ShortcutStoragePath.installedDriveCPrefix(storedPath: storedPath)
+                ?? winePrefix
             contentDirectory = prefixes
                 .appendingPathComponent(winePrefix, isDirectory: true)
                 .appendingPathComponent("home", isDirectory: true)
@@ -502,11 +505,10 @@ enum GameLibrary {
                 .appendingPathComponent(".wine", isDirectory: true)
                 .appendingPathComponent("drive_c", isDirectory: true)
         } else if let containers = Storage.containers,
-                  let current = ContainerLibrary.relocatedFilesDirectory(
-                    storedPath: storedPath, prefixName: winePrefix, base: containers) {
-            // Shortcuts to D: used to keep the old absolute app data path.
-            // Rebind only recognized container Files paths to the current
-            // sandbox; never repoint an arbitrary external directory.
+                  let current = ShortcutStoragePath.containerFilesDirectory(
+                    storedPath: storedPath, base: containers) {
+            // Preserve even an old, distinct D: shortcut prefix: its registry
+            // and saves do not move just because its mounted EXE directory did.
             contentDirectory = current
         } else if storedContent.isEmpty {
             contentDirectory = importedContent
@@ -602,10 +604,13 @@ enum GameLibrary {
         }
 
         var errorBuffer = [CChar](repeating: 0, count: Int(BVN_MAX_DIAGNOSTIC))
+        let portableContent = Storage.containers.flatMap {
+            ShortcutStoragePath.portableContainerFilesPath(for: contentDirectory, base: $0)
+        } ?? contentDirectory.path
         let write: (UnsafePointer<CChar>?) -> Bool = { prefix in
             entries.withUnsafeMutableBufferPointer { buffer in
                 BVNManifestWriteForImport(
-                    url.path, identifier, title, contentDirectory.path, prefix,
+                    url.path, identifier, title, portableContent, nil, prefix,
                     buffer.baseAddress, buffer.count,
                     Int64(Date().timeIntervalSince1970),
                     &errorBuffer, errorBuffer.count)

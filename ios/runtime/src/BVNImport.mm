@@ -214,7 +214,7 @@ extern "C" void BVNMakeIdentifier(const char* title, char* out, size_t capacity)
 extern "C" bool BVNManifestWriteForImport(
     const char* manifestPath, const char* identifier, const char* title,
     const char* contentDirectory, const char* selectedExecutable,
-    const BVNDiscoveredExecutable* discovered, size_t discoveredCount,
+    const char* winePrefix, const BVNDiscoveredExecutable* discovered, size_t discoveredCount,
     int64_t importedAtUnixSeconds, char* error, size_t errorCapacity) {
     if (manifestPath == nullptr || identifier == nullptr ||
         contentDirectory == nullptr) {
@@ -241,7 +241,7 @@ extern "C" bool BVNManifestWriteForImport(
     boxedvn::GameManifest manifest = boxedvn::buildManifest(
         identifier, title != nullptr ? title : identifier, contentDirectory,
         entries, selectedExecutable != nullptr ? selectedExecutable : "",
-        importedAtUnixSeconds);
+        importedAtUnixSeconds, winePrefix != nullptr ? winePrefix : "");
 
     // Restore the exact format strings the C side reported, so a round trip
     // through the bridge does not lose them.
