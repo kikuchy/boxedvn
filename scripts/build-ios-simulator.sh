@@ -6,18 +6,21 @@ source "${BOXEDVN_SCRIPT_DIR}/dependencies.lock.sh"
 
 usage() {
     cat <<'HELP'
-Usage: scripts/build-ios-simulator.sh [--skip-dependencies] [--run UDID]
+Usage: scripts/build-ios-simulator.sh [--skip-dependencies] [--require-tablet] [--run UDID]
 Builds a Release Simulator .app without Apple Developer provisioning.
+--require-tablet builds and bundles the 32-bit WinTab DLL (requires MinGW).
 --run UDID installs and launches it on the specified booted iOS Simulator.
 This build does not generate an IPA or bundle Wine.
 HELP
 }
 
 skip_dependencies=0
+require_tablet=0
 simulator_udid=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --skip-dependencies) skip_dependencies=1; shift ;;
+        --require-tablet) require_tablet=1; shift ;;
         --run)
             [[ $# -ge 2 && "$2" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]] \
                 || die "Pass the UDID of a booted iOS Simulator (xcrun simctl list devices booted)."
@@ -37,6 +40,10 @@ xcrun --sdk iphonesimulator --show-sdk-path >/dev/null \
     || die "The iOS Simulator SDK was not found. Check xcode-select -p and install iOS support in Xcode."
 
 out="${BOXEDVN_ROOT}/build/ios-simulator-Release"
+if [[ $require_tablet -eq 1 ]]; then
+    require_command "${MINGW_CC:-i686-w64-mingw32-gcc}" \
+        "Install the IA-32 MinGW compiler (brew install mingw-w64), or set MINGW_CC."
+fi
 mkdir -p "$out" "$BOXEDVN_THIRD_PARTY"
 BOXEDVN_THIRD_PARTY="$(cd "$BOXEDVN_THIRD_PARTY" && pwd)"
 # Use the pinned dependency fetcher, but never use its iPhoneOS SDL build.
@@ -123,6 +130,15 @@ ln -sfn "$BOXEDVN_THIRD_PARTY" "$stage/third_party"
 for fragment in wine64 dxvk tablet; do
     cp "$BOXEDVN_ROOT/ios/resources-$fragment.yml" "$stage/ios/"
 done
+# Keep the generated app's Windows resource separate from the device build.
+# resources-tablet.yml resolves ../build/tablet relative to the staged ios/.
+tablet_stage="$stage/build/tablet"
+include_tablet=false
+if [[ $require_tablet -eq 1 ]]; then
+    "${BOXEDVN_SCRIPT_DIR}/build-tablet.sh" "$tablet_stage"
+    require_file "$tablet_stage/wintab32.dll"
+    include_tablet=true
+fi
 # A separate bundle ID keeps the Simulator's app data distinct.
 sed -e 's/^    SUPPORTED_PLATFORMS: iphoneos$/    SUPPORTED_PLATFORMS: iphonesimulator/' \
     -e '/^    SUPPORTED_PLATFORMS: iphonesimulator$/a\
@@ -138,7 +154,7 @@ grep -qx '        PRODUCT_BUNDLE_IDENTIFIER: org.boxedwine.boxedvn.simulator' "$
     || die "The project bundle ID declaration changed."
 (
     cd "$stage/ios"
-    BVN_INCLUDE_WINE64=false BVN_INCLUDE_DXVK=false BVN_INCLUDE_TABLET=false \
+    BVN_INCLUDE_WINE64=false BVN_INCLUDE_DXVK=false BVN_INCLUDE_TABLET="$include_tablet" \
         "$xcodegen" generate --spec project.yml --project . --quiet
 )
 project="$stage/ios/BoxedVN.xcodeproj"
@@ -156,6 +172,11 @@ xcodebuild -project "$project" -scheme BoxedVN -configuration Release \
     DEVELOPMENT_TEAM="" build 2>&1 | tee "$out/xcodebuild.log"
 app="$out/DerivedData/Build/Products/Release-iphonesimulator/BoxedVN.app"
 require_file "$app/BoxedVN"
+if [[ $require_tablet -eq 1 ]]; then
+    require_file "$app/wintab32.dll" "Xcode did not copy the WinTab resource."
+    cmp "$tablet_stage/wintab32.dll" "$app/wintab32.dll" \
+        || die "The app does not contain the WinTab driver built for this run."
+fi
 # Apple tool output uses the Mach-O platform rather than just the CPU type.
 xcrun vtool -show-build "$app/BoxedVN" | grep -Ei 'platform[[:space:]]+(IOSSIMULATOR|iOS[-[:space:]]Simulator|7)([[:space:]]|$)' >/dev/null \
     || die "The produced executable is not marked as iOS Simulator."

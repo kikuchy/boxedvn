@@ -1104,6 +1104,34 @@ struct GameDetailView: View {
                                "1600x1200", "1920x1080"]
     private let renderers = ["automatic", "wined3d", "dxvk"]
 
+    // Keep a saved display-sized desktop selectable after the next launch,
+    // even when the current orientation or Split View size has changed.
+    private var availableResolutions: [String] {
+        resolutions.contains(resolution) ? resolutions : resolutions + [resolution]
+    }
+
+    @MainActor
+    private func matchIPadDisplay() {
+        guard let window = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .filter({ $0.activationState == .foregroundActive })
+            .flatMap({ $0.windows })
+            .first(where: { $0.isKeyWindow }) else { return }
+        let bounds = window.bounds
+        let insets = window.safeAreaInsets
+        let width = bounds.width - (bounds.width > bounds.height ? insets.left + insets.right : 0)
+        let height = bounds.height
+        guard width >= 1, height >= 1 else { return }
+
+        // Follow the viewport aspect without using the Retina pixel count.
+        // Keep the short side usable for desktop UI and cap the long side.
+        let scale = min(960 / min(width, height), 2048 / max(width, height))
+        let w = Int((width * scale / 2).rounded()) * 2
+        let h = Int((height * scale / 2).rounded()) * 2
+        guard w > 0, h > 0 else { return }
+        resolution = "\(w)x\(h)"
+    }
+
     var body: some View {
         List {
             Section("Executable") {
@@ -1184,7 +1212,13 @@ struct GameDetailView: View {
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                 Picker("Virtual desktop", selection: $resolution) {
-                    ForEach(resolutions, id: \.self) { Text($0) }
+                    ForEach(availableResolutions, id: \.self) { Text($0) }
+                }
+                if UIDevice.current.userInterfaceIdiom == .pad {
+                    Button("Match iPad display") { matchIPadDisplay() }
+                    Text("Match the current iPad window before launch, then maximize the Windows app.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 Picker("Direct3D renderer", selection: $renderer) {
                     Text("Automatic (recommended)").tag("automatic")

@@ -1,0 +1,48 @@
+# BoxedVN on the iPad Simulator
+
+Use Apple Silicon with Xcode and a booted iPad Simulator. Build with
+`./scripts/build-ios-simulator.sh --run <SIMULATOR-UDID>`
+(`xcrun simctl list devices booted` lists the IDs). No IPA or Developer Team
+is needed. This build runs 32-bit Windows programs through the IA-32
+interpreter, not Wine64 or DXMT.
+
+1. Run `./scripts/fetch-rootfs.sh --id wine11`. Copy the resulting
+   `third_party/rootfs/wine11.zip` to the app's Documents folder and select
+   it in **Settings → Import root filesystem ZIP…**.
+2. Extract the official [SAI2 32-bit 2026-07-02b](https://www.systemax.jp/ja/sai/devdept.html)
+   archive in full. Create a container and copy the extracted folder into
+   that container's `Files` directory. Use **Programs → Scan again →
+   sai2.exe → Add to Home**. Open that shortcut from the home screen.
+   The container's upper **Run program…** button uses Wine64 instead.
+3. In the shortcut's **Launch settings**, press **Match iPad display**
+   in the orientation and window size you intend to draw in, and then
+   **Launch**. Maximize SAI in Windows; in the BoxedVN overlay, use
+   **Display: fit aspect** to avoid distortion and cropping. If switching
+   between portrait and landscape, quit SAI and match the display again.
+   This changes the desktop size at launch, not a running Windows session.
+
+For Japanese labels, add
+[Noto Sans CJK JP Regular](https://github.com/notofonts/noto-cjk/blob/main/Sans/OTF/Japanese/NotoSansCJKjp-Regular.otf)
+(`.otf`) to BoxedVN's `Documents/Fonts` folder and restart the Windows
+session. BoxedVN copies these fonts into the guest Wine prefix. To find
+the Simulator's files from the Mac:
+
+```sh
+open "$(xcrun simctl get_app_container booted org.boxedwine.boxedvn.simulator data)/Documents"
+```
+
+## WinTab smoke test
+
+Install the IA-32 MinGW compiler (`brew install mingw-w64`, or set
+`MINGW_CC` to an existing compiler). Run:
+
+```sh
+./scripts/build-ios-simulator.sh --require-tablet --run <SIMULATOR-UDID>
+```
+
+The script fails if the built `wintab32.dll` is missing or the app's copy
+differs. In the SAI shortcut, turn on **Input and access → Apple Pencil
+via WinTab** and relaunch SAI. Check whether its WinTab warning disappears
+with its tablet API set to WinTab. Simulator pointer input is not a test of
+real Apple Pencil force. Physical pressure and pen accuracy require an
+iPad and Pencil; enabling the DLL alone does not simulate that hardware.

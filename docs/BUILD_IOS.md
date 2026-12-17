@@ -4,6 +4,8 @@ BoxedVN is an iOS/iPadOS port of [Boxedwine](https://github.com/danoon2/Boxedwin
 It builds from a clean clone with no hand-editing of Xcode settings: the
 `.xcodeproj` is generated and is not committed.
 
+For the separate IA-32 interpreter build, see [iPad Simulator](BUILD_IOS_SIMULATOR.md).
+
 - **Upstream base:** `danoon2/Boxedwine` commit
   `379bf2414a67fc6509d506a6eefdf6ffa7ebf82d` (Boxedwine `26R2`)
 - **Supported guest architecture:** 16-bit and 32-bit x86 Windows programs.

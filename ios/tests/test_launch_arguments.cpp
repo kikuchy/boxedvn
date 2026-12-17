@@ -174,14 +174,15 @@ BOXEDVN_TEST(explicit_game_resolution_overrides_ios_default_monitor) {
     launch.writableRootPath = "/prefix";
     launch.gameDirectoryHostPath = "/games/example";
     launch.executablePath = "d:\\game.exe";
-    launch.width = 1024;
-    launch.height = 576;
+    // A portrait iPad display is a valid explicit Wine monitor size.
+    launch.width = 960;
+    launch.height = 1280;
 
     const std::vector<std::string> actual = BVNBuildLaunchArguments(launch);
     const auto option = std::find(actual.begin(), actual.end(), "-resolution");
     CHECK(option != actual.end());
     CHECK(option + 1 != actual.end());
-    CHECK(*(option + 1) == "1024x576");
+    CHECK(*(option + 1) == "960x1280");
     CHECK(std::count(actual.begin(), actual.end(), "-resolution") == 1);
 }
 
