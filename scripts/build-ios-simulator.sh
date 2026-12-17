@@ -6,21 +6,24 @@ source "${BOXEDVN_SCRIPT_DIR}/dependencies.lock.sh"
 
 usage() {
     cat <<'HELP'
-Usage: scripts/build-ios-simulator.sh [--skip-dependencies] [--require-tablet] [--run UDID]
+Usage: scripts/build-ios-simulator.sh [--skip-dependencies] [--require-tablet] [--bundle-local-runtime] [--run UDID]
 Builds a Release Simulator .app without Apple Developer provisioning.
 --require-tablet builds and bundles the 32-bit WinTab DLL (requires MinGW).
 --run UDID installs and launches it on the specified booted iOS Simulator.
-This build does not generate an IPA or bundle Wine.
+--bundle-local-runtime includes the pinned Wine 11 and Noto Sans CJK JP for local use.
+This build does not generate an IPA.
 HELP
 }
 
 skip_dependencies=0
 require_tablet=0
+bundle_local_runtime=false
 simulator_udid=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --skip-dependencies) skip_dependencies=1; shift ;;
         --require-tablet) require_tablet=1; shift ;;
+        --bundle-local-runtime) bundle_local_runtime=true; shift ;;
         --run)
             [[ $# -ge 2 && "$2" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]] \
                 || die "Pass the UDID of a booted iOS Simulator (xcrun simctl list devices booted)."
@@ -127,7 +130,7 @@ done
 ln -sfn "$BOXEDVN_ROOT/ios/runtime" "$stage/ios/runtime"
 ln -sfn "$BOXEDVN_ROOT/THIRD_PARTY_NOTICES.md" "$stage/THIRD_PARTY_NOTICES.md"
 ln -sfn "$BOXEDVN_THIRD_PARTY" "$stage/third_party"
-for fragment in wine64 dxvk tablet; do
+for fragment in wine64 dxvk tablet local-runtime; do
     cp "$BOXEDVN_ROOT/ios/resources-$fragment.yml" "$stage/ios/"
 done
 # Keep the generated app's Windows resource separate from the device build.
@@ -138,6 +141,14 @@ if [[ $require_tablet -eq 1 ]]; then
     "${BOXEDVN_SCRIPT_DIR}/build-tablet.sh" "$tablet_stage"
     require_file "$tablet_stage/wintab32.dll"
     include_tablet=true
+fi
+local_runtime="$stage/build/local-runtime/BoxedVNLocalRuntime"
+if [[ $bundle_local_runtime == true ]]; then
+    if [[ $skip_dependencies -eq 1 ]]; then
+        "${BOXEDVN_SCRIPT_DIR}/stage-local-runtime.sh" "$local_runtime" --cached-only
+    else
+        "${BOXEDVN_SCRIPT_DIR}/stage-local-runtime.sh" "$local_runtime"
+    fi
 fi
 # A separate bundle ID keeps the Simulator's app data distinct.
 sed -e 's/^    SUPPORTED_PLATFORMS: iphoneos$/    SUPPORTED_PLATFORMS: iphonesimulator/' \
@@ -155,6 +166,7 @@ grep -qx '        PRODUCT_BUNDLE_IDENTIFIER: org.boxedwine.boxedvn.simulator' "$
 (
     cd "$stage/ios"
     BVN_INCLUDE_WINE64=false BVN_INCLUDE_DXVK=false BVN_INCLUDE_TABLET="$include_tablet" \
+        BVN_INCLUDE_LOCAL_RUNTIME="$bundle_local_runtime" \
         "$xcodegen" generate --spec project.yml --project . --quiet
 )
 project="$stage/ios/BoxedVN.xcodeproj"
@@ -172,6 +184,7 @@ xcodebuild -project "$project" -scheme BoxedVN -configuration Release \
     DEVELOPMENT_TEAM="" build 2>&1 | tee "$out/xcodebuild.log"
 app="$out/DerivedData/Build/Products/Release-iphonesimulator/BoxedVN.app"
 require_file "$app/BoxedVN"
+validate_local_runtime_bundle "$app" "$local_runtime" "$bundle_local_runtime"
 if [[ $require_tablet -eq 1 ]]; then
     require_file "$app/wintab32.dll" "Xcode did not copy the WinTab resource."
     cmp "$tablet_stage/wintab32.dll" "$app/wintab32.dll" \

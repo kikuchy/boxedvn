@@ -831,8 +831,8 @@ void runSession(const BVNLaunchConfiguration& launch) {
                 BVNLogWrite(BVNLogLevelError, "fonts", fonts.error.c_str());
             } else if (fonts.available == 0) {
                 BVNLogWrite(BVNLogLevelInfo, "fonts",
-                            "No user fonts supplied. The guest sees only what "
-                            "the root filesystem provides; if a game reports "
+                            "No user fonts supplied. The guest can use any "
+                            "bundled or root filesystem fonts; if a game reports "
                             "an empty font collection or draws mojibake, put "
                             ".ttf/.ttc/.otf files in Documents/Fonts through "
                             "the Files app.");
@@ -843,6 +843,20 @@ void runSession(const BVNLaunchConfiguration& launch) {
                          "drive_c/windows/Fonts.",
                          fonts.available, fonts.installed);
                 BVNLogWrite(BVNLogLevelInfo, "fonts", message);
+            }
+        }
+        // The opt-in app resource is only a fallback: install after user
+        // fonts, and the shared installer never overwrites an existing file.
+        NSString* bundledFontPath = [NSBundle.mainBundle.resourcePath
+            stringByAppendingPathComponent:@"BoxedVNLocalRuntime/Fonts"];
+        if (const char* path = bundledFontPath.fileSystemRepresentation) {
+            const auto fonts = boxedvn::installGuestFonts(
+                path, launch.writableRootPath, launch.winePrefixDriveCHostPath);
+            if (!fonts.ok) {
+                BVNLogWrite(BVNLogLevelError, "fonts", fonts.error.c_str());
+            } else if (fonts.available > 0) {
+                BVNLogWrite(BVNLogLevelInfo, "fonts",
+                            "Bundled Japanese font available to the Wine prefix.");
             }
         }
         const boxedvn::WineRenderer renderer =

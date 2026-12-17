@@ -234,7 +234,12 @@ extern "C" const char* BVNPathBundledRootFilesystemZip(void) {
     // returns NULL, and the frontend then asks the user to import one.
     NSString* path = [NSBundle.mainBundle pathForResource:@"boxedwine"
                                                    ofType:@"zip"
-                                              inDirectory:@"rootfs"];
+                                              inDirectory:@"BoxedVNLocalRuntime"];
+    if (path == nil) {
+        path = [NSBundle.mainBundle pathForResource:@"boxedwine"
+                                              ofType:@"zip"
+                                         inDirectory:@"rootfs"];
+    }
     if (path == nil) {
         path = [NSBundle.mainBundle pathForResource:@"boxedwine" ofType:@"zip"];
     }

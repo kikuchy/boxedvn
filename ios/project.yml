@@ -21,6 +21,8 @@ include:
     enable: ${BVN_INCLUDE_DXVK}
   - path: resources-tablet.yml
     enable: ${BVN_INCLUDE_TABLET}
+  - path: resources-local-runtime.yml
+    enable: ${BVN_INCLUDE_LOCAL_RUNTIME}
 
 options:
   bundleIdPrefix: org.boxedwine

@@ -158,6 +158,25 @@ CI builds do **not** bundle a root filesystem. The contents have not been
 license-reviewed for redistribution, and until they have, no public release
 should ship one.
 
+### Local-use runtime assets
+
+For a build on your own Mac, `./scripts/build-ios.sh --bundle-local-runtime`
+stages the pinned Boxedwine Wine 11 root filesystem and unmodified Noto Sans
+CJK JP Regular. The Simulator script supports the same flag. An existing
+user-imported root filesystem is not deleted, but the opt-in bundled one
+takes precedence while installed. The app installs the fallback font into
+32-bit Wine prefixes when starting a session. Existing prefix fonts are not
+overwritten. SAI is not bundled.
+
+This is deliberately opt-in and is not a clearance for redistributing the
+app with the archive. The Noto font is distributed under the SIL Open Font
+License 1.1: the unmodified font, copyright notice and license text are
+included together. The rootfs is not Wine alone. Before distributing it to
+others, identify the exact Wine/Boxedwine builds and other components such
+as TinyCore packages and fonts, preserve applicable notices and licenses,
+and meet their corresponding-source and any other redistribution
+requirements. Do not assume that displaying a license in the UI is enough.
+
 ---
 
 ## 5. Signing and installing

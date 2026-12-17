@@ -54,3 +54,9 @@ BOXEDVN_ROOTFS_ENTRIES=(
   "wine10|https://boxedwine.org/v2/5/TinyCore15Wine10.0.zip|f0ed13eaf0c11bc95b229e2a747f04167c4e63445dc274d122758bd7e84b5572|156582181|TinyCore 15 with Wine 10.0 (legacy fallback; Song of Saya hangs on this Wine release)"
   "wine11|https://boxedwine.org/v2/64/TinyCore15Wine11.0.zip|dc4a5f529a53d137205d822be110bde461e0d9ffa03e19e4bd61db621523e2ec|216601909|TinyCore 15 with Wine 11.0 (default; includes Wine's Song of Saya critical-section fix)"
 )
+
+# Unmodified Noto Sans CJK JP Regular, Sans2.004. Pin the exact upstream
+# revision, bytes and license together; these are only fetched on opt-in.
+BOXEDVN_NOTO_CJK_BASE="https://raw.githubusercontent.com/notofonts/noto-cjk/523d033d6cb47f4a80c58a35753646f5c3608a78"
+BOXEDVN_NOTO_CJK_JP_SHA256="68a3fc98800b2a27b371f2fb79991daf3633bd89309d4ffaa6946fd587f375b5"
+BOXEDVN_NOTO_CJK_OFL_SHA256="6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2"

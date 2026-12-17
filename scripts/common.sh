@@ -142,3 +142,21 @@ download_pinned() {
     mv "${destination}.partial" "${destination}"
     verify_sha256 "${destination}" "${sha256}"
 }
+
+# Validate the exact opt-in resource pack after Xcode's copy phase. Never
+# silently pass a pack through a default build from reused DerivedData.
+validate_local_runtime_bundle() {
+    local app=$1 expected=$2 enabled=$3 path
+    local pack="$app/BoxedVNLocalRuntime"
+    if [[ $enabled == true ]]; then
+        for path in boxedwine.zip Fonts/NotoSansCJKjp-Regular.otf Fonts/OFL.txt \
+                    Fonts/NOTICE.txt LOCAL-USE.txt; do
+            require_file "$pack/$path" "Xcode did not bundle the requested local runtime assets."
+            cmp "$expected/$path" "$pack/$path" \
+                || die "The bundled local runtime asset differs from its staged input: $path."
+        done
+        ok "Local Wine 11, Japanese font and notices verified in the app"
+    elif [[ -e $pack ]]; then
+        die "A previous local-runtime pack is still in BoxedVN.app. Clean this build's DerivedData and rerun."
+    fi
+}

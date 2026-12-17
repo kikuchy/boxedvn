@@ -1,0 +1,7 @@
+# Keep the local asset pack, its font directory and notices intact.
+targets:
+  BoxedVN:
+    sources:
+      - path: ../build/local-runtime/BoxedVNLocalRuntime
+        type: folder
+        buildPhase: resources

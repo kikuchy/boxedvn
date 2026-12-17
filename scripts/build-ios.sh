@@ -8,7 +8,7 @@
 #                        [--output-dir DIR]
 #                        [--sign]
 #                        [--skip-dependencies]
-#                        [--no-bundled-rootfs]
+#                        [--no-bundled-rootfs | --bundle-local-runtime]
 #                        [--enable-fex64]
 #                        [--require-tablet]
 #                        [--preflight]
@@ -20,6 +20,9 @@
 # --no-bundled-rootfs omits the ~160 MB root filesystem archive, producing a
 # small IPA for fast sign/install iterations.  The app then asks the user to
 # import a runtime ZIP once; that imported copy persists across reinstalls.
+#
+# --bundle-local-runtime bundles the pinned Wine 11 and a Japanese font for
+# local use. It is not a redistribution approval.
 #
 # --preflight builds the WinTab driver if the compiler is available, prepares
 # dependencies, checks the generated Xcode project and configures CMake. It
@@ -37,6 +40,7 @@ OUTPUT_DIR=""
 SIGN=0
 SKIP_DEPENDENCIES=0
 NO_BUNDLED_ROOTFS=0
+BUNDLE_LOCAL_RUNTIME=false
 ENABLE_FEX64=0
 REQUIRE_TABLET=0
 PREFLIGHT=0
@@ -46,7 +50,7 @@ X64_GRAPHICS_RUNTIME_INPUT=""
 DXMT_NATIVE_ARCHIVE=""
 
 usage() {
-    sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [[ $# -gt 0 ]]; do
@@ -58,6 +62,7 @@ while [[ $# -gt 0 ]]; do
         --sign)          SIGN=1; shift ;;
         --skip-dependencies) SKIP_DEPENDENCIES=1; shift ;;
         --no-bundled-rootfs) NO_BUNDLED_ROOTFS=1; shift ;;
+        --bundle-local-runtime) BUNDLE_LOCAL_RUNTIME=true; shift ;;
         --enable-fex64) ENABLE_FEX64=1; shift ;;
         --require-tablet) REQUIRE_TABLET=1; shift ;;
         --preflight)     PREFLIGHT=1; shift ;;
@@ -73,6 +78,10 @@ while [[ $# -gt 0 ]]; do
         *)               die "Unknown argument '$1'. Run with --help." ;;
     esac
 done
+
+if [[ $BUNDLE_LOCAL_RUNTIME == true && $NO_BUNDLED_ROOTFS -eq 1 ]]; then
+    die "--bundle-local-runtime cannot be combined with --no-bundled-rootfs."
+fi
 
 case "${CONFIGURATION}" in
     Debug|Release) ;;
@@ -271,11 +280,18 @@ restore_bundled_resources() {
     fi
 }
 trap restore_bundled_resources EXIT
-if [[ ${NO_BUNDLED_ROOTFS} -eq 1 && -f "${BUNDLED_ROOTFS}" ]]; then
-    STASHED_ROOTFS="${BOXEDVN_ROOT}/build/boxedwine.zip.stashed"
-    mkdir -p "$(dirname "${STASHED_ROOTFS}")"
-    mv "${BUNDLED_ROOTFS}" "${STASHED_ROOTFS}"
-    log "Building without the bundled root filesystem; the app will require an imported runtime ZIP"
+if [[ -f "${BUNDLED_ROOTFS}" ]] &&
+   [[ ${NO_BUNDLED_ROOTFS} -eq 1 || $BUNDLE_LOCAL_RUNTIME == true ]]; then
+    stash="${BOXEDVN_ROOT}/build/boxedwine.zip.stashed"
+    [[ ! -e $stash ]] || die "A previous root filesystem stash already exists: $stash."
+    mkdir -p "$(dirname "$stash")"
+    mv "${BUNDLED_ROOTFS}" "$stash"
+    STASHED_ROOTFS=$stash
+    if [[ $BUNDLE_LOCAL_RUNTIME == true ]]; then
+        log "Using the pinned local runtime instead of a manually staged root filesystem"
+    else
+        log "Building without the bundled root filesystem; the app will require an imported runtime ZIP"
+    fi
 fi
 
 if [[ -n "${WINE64_PREPARED_DIR}" ]]; then
@@ -317,6 +333,15 @@ if [[ -n "${X64_GRAPHICS_RUNTIME_INPUT}" ]]; then
     log "Staged validated x86-64 graphics probe and DXMT PE resources"
 fi
 
+LOCAL_RUNTIME="${BOXEDVN_ROOT}/build/local-runtime/BoxedVNLocalRuntime"
+if [[ $BUNDLE_LOCAL_RUNTIME == true ]]; then
+    if [[ $SKIP_DEPENDENCIES -eq 1 ]]; then
+        "${BOXEDVN_SCRIPT_DIR}/stage-local-runtime.sh" "$LOCAL_RUNTIME" --cached-only
+    else
+        "${BOXEDVN_SCRIPT_DIR}/stage-local-runtime.sh" "$LOCAL_RUNTIME"
+    fi
+fi
+
 log "Generating the application project"
 (
     cd "${BOXEDVN_ROOT}/ios"
@@ -327,6 +352,7 @@ log "Generating the application project"
     if [[ -d app/Dxvk ]]; then BVN_INCLUDE_DXVK=true; fi
     if [[ -f ../build/tablet/wintab32.dll ]]; then BVN_INCLUDE_TABLET=true; fi
     export BVN_INCLUDE_WINE64 BVN_INCLUDE_DXVK BVN_INCLUDE_TABLET
+    export BVN_INCLUDE_LOCAL_RUNTIME="$BUNDLE_LOCAL_RUNTIME"
     "${XCODEGEN}" generate --spec project.yml --project . --quiet
 ) || die "XcodeGen failed."
 
@@ -438,6 +464,7 @@ Search ${BUILD_LOG} for 'BoxedVN.app' to see where it was written."
 fi
 
 ok "Built ${APP_PATH}"
+validate_local_runtime_bundle "$APP_PATH" "$LOCAL_RUNTIME" "$BUNDLE_LOCAL_RUNTIME"
 
 if [[ ${REQUIRE_TABLET} -eq 1 ]]; then
     require_file "${APP_PATH}/wintab32.dll" "The required WinTab driver was not bundled."

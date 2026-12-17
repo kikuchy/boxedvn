@@ -6,7 +6,14 @@ Use Apple Silicon with Xcode and a booted iPad Simulator. Build with
 is needed. This build runs 32-bit Windows programs through the IA-32
 interpreter, not Wine64 or DXMT.
 
-1. Run `./scripts/fetch-rootfs.sh --id wine11`. Copy the resulting
+To build an app for your own use with Wine 11 and Noto Sans CJK JP included,
+add `--bundle-local-runtime`. Add `--require-tablet` as well if testing
+WinTab. The app then needs neither a root filesystem import nor a manual
+font copy. It still needs a separately obtained SAI. The flag does not
+publish anything or change the default release inputs. See
+[local assets and redistribution](BUILD_IOS.md#local-use-runtime-assets).
+
+1. If Wine was not bundled, run `./scripts/fetch-rootfs.sh --id wine11`. Copy the resulting
    `third_party/rootfs/wine11.zip` to the app's Documents folder and select
    it in **Settings → Import root filesystem ZIP…**.
 2. Extract the official [SAI2 32-bit 2026-07-02b](https://www.systemax.jp/ja/sai/devdept.html)
@@ -21,7 +28,7 @@ interpreter, not Wine64 or DXMT.
    between portrait and landscape, quit SAI and match the display again.
    This changes the desktop size at launch, not a running Windows session.
 
-For Japanese labels, add
+If the font was not bundled, for Japanese labels add
 [Noto Sans CJK JP Regular](https://github.com/notofonts/noto-cjk/blob/main/Sans/OTF/Japanese/NotoSansCJKjp-Regular.otf)
 (`.otf`) to BoxedVN's `Documents/Fonts` folder and restart the Windows
 session. BoxedVN copies these fonts into the guest Wine prefix. To find

@@ -1718,7 +1718,7 @@ struct SettingsView: View {
                      + "them available to every game. Games built on a browser "
                      + "engine stop at startup when they can find no font at "
                      + "all, and a Japanese game needs a CJK face to avoid "
-                     + "mojibake. BoxedVN ships no fonts of its own.")
+                     + "mojibake. Local runtime builds include a Japanese fallback.")
             }
         }
         .navigationTitle("Settings")
