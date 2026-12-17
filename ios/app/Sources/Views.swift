@@ -1216,7 +1216,10 @@ struct GameDetailView: View {
                     ForEach(availableResolutions, id: \.self) { Text($0) }
                 }
                 if resolution == adaptiveDisplay {
-                    Text("The virtual desktop follows the iPad window size each time you launch.")
+                    Text("The Windows desktop matches the iPad window at launch. "
+                         + "The software view can resize while running without "
+                         + "changing the Windows resolution. To rotate, turn "
+                         + "off Orientation lock in Settings → Display.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

@@ -72,6 +72,7 @@ extern "C" void BVNFrontendHideLibrary(void);
 extern "C" void BVNPrepareGuestPresentation(dispatch_block_t completion);
 extern "C" void BVNFinishGuestPresentation(void);
 extern "C" CGSize BVNGuestLaunchViewportSize(void);
+extern "C" void BVNGuestSetSoftwareLiveFit(bool enabled);
 
 namespace {
 
@@ -1298,6 +1299,8 @@ extern "C" bool BVNRuntimeRequestLaunch(const BVNLaunchRequest* request,
                 // guest while a portrait-to-landscape transition was still in
                 // flight produced a portrait first drawable that was then
                 // replaced underneath Boxedwine's blocking main-thread loop.
+                BVNGuestSetSoftwareLiveFit(launch.matchDisplay && launch.runThroughWine &&
+                                          !launch.useFEX64 && !launch.useDXMT);
                 BVNPrepareGuestPresentation(^{
                     // Return from the presentation/GCD completion before the
                     // guest enters its blocking SDL loop. This leaves main-

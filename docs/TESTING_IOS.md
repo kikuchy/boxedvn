@@ -300,6 +300,30 @@ From the same menu button:
 - **Quit to library.** It asks for confirmation inside the same panel. Confirm,
   and the library UI should return exactly as in section 3.7.
 
+#### 32-bit Wine software view on iPad
+
+Choose **Match iPad display** in the app profile, turn off **Settings →
+Display → Orientation lock**, then launch a 32-bit Wine program that uses
+the SDL software view (such as PaintTool SAI). Also test direct fullscreen
+launch from a Home shortcut, which uses the iPad scene's supported
+orientations instead of the embedded live view's manually rotated host.
+Leave a window with obvious landmarks unchanged and rotate landscape →
+portrait → landscape. If the
+system supports window resizing, also narrow and widen the app window. The
+existing picture should be redrawn proportionally, without any guest
+activity. Tap near opposite picture edges to check that the pointer still
+lines up, and confirm that taps in the black bars do not hit a window.
+
+The app matches the **Windows monitor size at launch**. While running, it
+refits the **host picture**, not Windows' display mode: rotation or window
+resizing does not reflow the Windows desktop. Reopen the guest in the new
+orientation if you need a different Windows desktop size. This does not
+enable resizing in locked orientation or change fixed-size profiles.
+
+Run `scripts/test-software-viewport.sh` on Linux with SDL2 development
+headers to exercise the shared renderer and input mapping independently of
+UIKit. That test does not replace the iPad checks above.
+
 ### 3.6b Mouse settings and the hold-to-drag haptic
 
 The live view's control bar carries the pointer button. A **short tap** still

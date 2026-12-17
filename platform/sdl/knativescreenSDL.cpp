@@ -196,6 +196,11 @@ extern "C" bool BVNGuestControlsMapSoftwarePointToWindow(float guestX,
         guestX, guestY, windowX, windowY);
 }
 
+extern "C" bool BVNGuestFitSoftwarePresentation(int width, int height) {
+    return gIOSActiveScreen &&
+           gIOSActiveScreen->fitIOSSoftwarePresentation(width, height);
+}
+
 // The window changed shape (rotation, or the presenter re-letterboxed). The
 // pointer transform is re-derived from the presenter's measured rectangle;
 // it is never predicted. See refreshIOSGuestPointerTransform.
@@ -629,31 +634,33 @@ bool KNativeScreenSDL::mapIOSSoftwarePointToWindow(float guestX, float guestY,
     return true;
 }
 
-void KNativeScreenSDL::syncIOSGuestPresentation(const char* reason) {
-    if (!window || !renderer) {
-        return;
+bool KNativeScreenSDL::fitIOSSoftwarePresentation(int width, int height) {
+    if (!canBltToScreen() ||
+        !syncIOSGuestPresentation("host geometry", width, height)) {
+        return false;
+    }
+    // The guest can be idle with a perfectly valid cached image; still
+    // present it again in the new viewport without asking Wine to repaint.
+    if (XServer* server = XServer::getServer(true)) {
+        server->isDisplayDirty = true;
+    }
+    return true;
+}
+
+bool KNativeScreenSDL::syncIOSGuestPresentation(const char* reason, int width,
+                                               int height) {
+    const auto result = guestSoftwareViewport.refresh(window, renderer,
+        input->width, input->height, width, height);
+    if (result == boxedvn::SoftwareViewportUpdate::Failed) {
+        klog_fmt("SDL software presentation update failed: %s", SDL_GetError());
+    }
+    if (result != boxedvn::SoftwareViewportUpdate::Refitted) {
+        return false;
     }
 
     int outputWidth = 0;
     int outputHeight = 0;
-    if (SDL_GetRendererOutputSize(renderer, &outputWidth, &outputHeight) != 0) {
-        klog_fmt("SDL_GetRendererOutputSize failed: %s", SDL_GetError());
-        return;
-    }
-    if (outputWidth <= 0 || outputHeight <= 0 ||
-        (outputWidth == guestOutputWidth &&
-         outputHeight == guestOutputHeight)) {
-        return;
-    }
-
-    if (SDL_RenderSetLogicalSize(renderer, input->width, input->height) != 0) {
-        klog_fmt("SDL_RenderSetLogicalSize failed: %s", SDL_GetError());
-        return;
-    }
-
-    guestOutputWidth = outputWidth;
-    guestOutputHeight = outputHeight;
-
+    SDL_GetRendererOutputSize(renderer, &outputWidth, &outputHeight);
     int windowWidth = 0;
     int windowHeight = 0;
     SDL_GetWindowSize(window, &windowWidth, &windowHeight);
@@ -667,6 +674,7 @@ void KNativeScreenSDL::syncIOSGuestPresentation(const char* reason) {
              reason ? reason : "unknown", windowWidth, windowHeight,
              outputWidth, outputHeight, viewport.x, viewport.y, viewport.w,
              viewport.h, scaleX, scaleY);
+    return true;
 }
 
 // Map window coordinates into guest coordinates.
@@ -1122,8 +1130,7 @@ void KNativeScreenSDL::destroyMainWindow() {
 #ifdef BOXEDWINE_IOS
     guestLoadingVisible = false;
     BVNGuestStartupNoticeSetVisible(false);
-    guestOutputWidth = 0;
-    guestOutputHeight = 0;
+    guestSoftwareViewport = {};
     if (SDL_IsTextInputActive() == SDL_TRUE) {
         SDL_StopTextInput();
     }
@@ -1146,8 +1153,8 @@ void KNativeScreenSDL::recreateMainWindow() {
         SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, scaleQuality.c_str());
 
 #ifdef BOXEDWINE_IOS
-        // UIKit settles the scene in the user's locked orientation before
-        // this SDL window exists. Match that exact single orientation here.
+        // Use the app delegate's orientation policy. An unlocked, matched
+        // iPad software session may keep portrait and both landscapes.
         SDL_SetHint(SDL_HINT_ORIENTATIONS,
                     BVNGuestPreferredOrientationHint());
         input->scaleX = 100;

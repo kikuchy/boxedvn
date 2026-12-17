@@ -144,8 +144,13 @@ static BOOL BVNOrientationLockEnabled(void) {
     return [defaults objectForKey:kBVNOrientationLockKey]
         ? [defaults boolForKey:kBVNOrientationLockKey] : YES;
 }
+static bool BVNDirectSoftwareRotationAllowed(void);
+
 static UIInterfaceOrientationMask BVNPreferredOrientationMask(void) {
     if (!BVNOrientationLockEnabled()) {
+        if (BVNDirectSoftwareRotationAllowed()) {
+            return UIInterfaceOrientationMaskAllButUpsideDown;
+        }
         // The interface itself stays portrait: a landscape turn rotates the
         // live view's full-screen host by a quarter-turn transform instead
         // (deviceOrientationDidChange:). Rotating UIKit's windows while
@@ -178,6 +183,22 @@ static NSMutableDictionary<NSValue*, UIView*>* gGuestVulkanSurfaceViews = nil;
 static UIView* gGuestPresentationHost = nil;
 static __weak UIView* gActivePresentationHost = nil;
 static UIView* gFullscreenPresentationHost = nil;
+static bool gGuestSoftwareLiveFit = false;
+
+static bool BVNDirectSoftwareRotationAllowed(void) {
+    // Embedded live views keep their existing manual landscape host. Only a
+    // direct fullscreen matched iPad session may rotate UIWindowScene itself.
+    return gGuestSoftwareLiveFit && gGuestPresentationHost == nil &&
+           UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad &&
+           !BVNOrientationLockEnabled();
+}
+
+extern "C" bool BVNGuestFitSoftwarePresentation(int width, int height);
+
+extern "C" void BVNGuestSetSoftwareLiveFit(bool enabled) {
+    NSCAssert(NSThread.isMainThread, @"Set guest presentation policy on main");
+    gGuestSoftwareLiveFit = enabled;
+}
 extern std::atomic<bool> gLiveKeyboardVisible;
 extern "C" void BVNGuestOverlayInstall(void);
 // The overlay's own drawn keyboard, which is the one the live view's control
@@ -566,10 +587,8 @@ static UIDeviceOrientation gFullscreenOrientation = UIDeviceOrientationUnknown;
 
 - (UIInterfaceOrientationMask)application:(UIApplication*)application
     supportedInterfaceOrientationsForWindow:(UIWindow*)window {
-    // A single persisted orientation owns the library and the guest. This
-    // avoids changing UIWindow/Metal geometry during launch or play, which is
-    // the transition that repeatedly invalidated UIKit's touch responder
-    // chain on physical devices.
+    // Keep the legacy orientation rules except for explicitly matched,
+    // unlocked fullscreen software sessions on iPad.
     return BVNPreferredOrientationMask();
 }
 
@@ -739,6 +758,15 @@ static UIDeviceOrientation gFullscreenOrientation = UIDeviceOrientationUnknown;
         return;
     }
     UIWindowScene* scene = self.libraryWindow.windowScene;
+    if (BVNDirectSoftwareRotationAllowed()) {
+        // Keep the scene's settled startup viewport. Do not force a
+        // portrait or landscape transition just before constructing SDL.
+        self.guestOrientationLocked = NO;
+        [self.libraryWindow.rootViewController
+            setNeedsUpdateOfSupportedInterfaceOrientations];
+        completion();
+        return;
+    }
     self.guestOrientationLocked = YES;
     [self.libraryWindow.rootViewController
         setNeedsUpdateOfSupportedInterfaceOrientations];
@@ -1098,6 +1126,8 @@ extern "C" void BVNPrepareGuestPresentation(dispatch_block_t completion) {
 
 extern "C" void BVNFinishGuestPresentation(void) {
     NSCAssert(NSThread.isMainThread, @"Guest cleanup must run on main");
+    const bool restoreLibraryPortrait = BVNDirectSoftwareRotationAllowed();
+    gGuestSoftwareLiveFit = false;
     // SDL owns the actual guest window/view teardown. Drop any diagnostic
     // associations left by a forced Wine exit so they cannot retain UIKit
     // views or be mistaken for surfaces in the next session.
@@ -1108,6 +1138,18 @@ extern "C" void BVNFinishGuestPresentation(void) {
     BVNForgetGuestPresentationAspect(nullptr);
     BVNDXMTDisplayFinish();
     [gAppDelegate finishGuestPresentation];
+    UIWindowScene* scene = gAppDelegate.libraryWindow.windowScene;
+    if (restoreLibraryPortrait && scene != nil &&
+        UIInterfaceOrientationIsLandscape(scene.interfaceOrientation)) {
+        UIWindowSceneGeometryPreferencesIOS* preferences =
+            [[UIWindowSceneGeometryPreferencesIOS alloc]
+                initWithInterfaceOrientations:UIInterfaceOrientationMaskPortrait];
+        [scene requestGeometryUpdateWithPreferences:preferences
+                                       errorHandler:^(NSError* error) {
+            BVNLogWrite(BVNLogLevelWarning, "frontend",
+                        error.localizedDescription.UTF8String);
+        }];
+    }
 }
 
 extern "C" UIWindow* BVNGuestUIWindow(void) {
@@ -1171,6 +1213,9 @@ extern "C" void BVNGuestPresentationSetHostView(void* pointer) {
 }
 
 extern "C" const char* BVNGuestPreferredOrientationHint(void) {
+    if (BVNDirectSoftwareRotationAllowed()) {
+        return "Portrait LandscapeLeft LandscapeRight";
+    }
     switch (BVNPreferredOrientationValue()) {
         case 0: return "Portrait";
         case 2: return "LandscapeLeft";
@@ -2561,7 +2606,29 @@ extern "C" bool BVNSyncGuestPresentationGeometry(void) {
     // surface at all, and it is the path that loses its view.
     BVNReassertGuestPresentationHost();
     if (gGuestPresentationSurface == nullptr) {
-        return false;
+        if (!gGuestSoftwareLiveFit) {
+            return false;
+        }
+        UIView* root = [gAppDelegate superWindowForGuest].rootViewController.view;
+        if (root.window == nil) {
+            return false;
+        }
+        // Read the reparented SDL rendering view, not either UIWindow:
+        // landscape and split-view can both change its extent independently.
+        [root layoutIfNeeded];
+        const CGSize bounds = root.bounds.size;
+        if (!std::isfinite(bounds.width) || !std::isfinite(bounds.height) ||
+            bounds.width < 2 || bounds.height < 2 ||
+            bounds.width > 8192 || bounds.height > 8192) {
+            return false;
+        }
+        if (!BVNGuestFitSoftwarePresentation((int)bounds.width,
+                                             (int)bounds.height)) {
+            return false;
+        }
+        BVNGuestOverlayInstall();
+        BVNGuestOverlayGeometryDidChange();
+        return true;
     }
     NSValue* key = [NSValue valueWithPointer:gGuestPresentationSurface];
     UIView* view = gGuestVulkanSurfaceViews[key];

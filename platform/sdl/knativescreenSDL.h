@@ -21,6 +21,9 @@
 
 #include "knativescreen.h"
 #include "knativeinputSDL.h"
+#ifdef BOXEDWINE_IOS
+#include "software_viewport.h"
+#endif
 
 class WndCache {
 public:
@@ -97,6 +100,7 @@ public:
     // presenter measured. Public because UIKit calls it after a rotation, via
     // BVNGuestPresentationGeometryChanged.
     void refreshIOSGuestPointerTransform();
+    bool fitIOSSoftwarePresentation(int width, int height);
     bool mapIOSSoftwarePoint(float windowX, float windowY,
                              float* guestX, float* guestY);
     bool mapIOSSoftwarePointToWindow(float guestX, float guestY,
@@ -143,11 +147,11 @@ private:
 
 #ifdef BOXEDWINE_IOS
     bool guestLoadingVisible = false;
-    int guestOutputWidth = 0;
-    int guestOutputHeight = 0;
+    boxedvn::SoftwareViewport guestSoftwareViewport;
 
     void drawIOSGuestLoading();
-    void syncIOSGuestPresentation(const char* reason);
+    bool syncIOSGuestPresentation(const char* reason, int width = 0,
+                                  int height = 0);
 #endif
 
     void recreateMainWindow();
