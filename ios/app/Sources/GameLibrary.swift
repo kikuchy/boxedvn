@@ -501,6 +501,13 @@ enum GameLibrary {
                 .appendingPathComponent("username", isDirectory: true)
                 .appendingPathComponent(".wine", isDirectory: true)
                 .appendingPathComponent("drive_c", isDirectory: true)
+        } else if let containers = Storage.containers,
+                  let current = ContainerLibrary.relocatedFilesDirectory(
+                    storedPath: storedPath, prefixName: winePrefix, base: containers) {
+            // Shortcuts to D: used to keep the old absolute app data path.
+            // Rebind only recognized container Files paths to the current
+            // sandbox; never repoint an arbitrary external directory.
+            contentDirectory = current
         } else if storedContent.isEmpty {
             contentDirectory = importedContent
         } else if NSString(string: storedContent).isAbsolutePath {

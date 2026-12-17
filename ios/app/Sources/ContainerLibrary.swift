@@ -211,6 +211,19 @@ enum ContainerLibrary {
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
     }
 
+    static func relocatedFilesDirectory(storedPath: String, prefixName: String,
+                                        base: URL) -> URL? {
+        let prefix = "container-"
+        guard prefixName.hasPrefix(prefix) else { return nil }
+        let id = String(prefixName.dropFirst(prefix.count))
+        guard !id.isEmpty, id != ".", id != "..", !id.contains("/"),
+              !id.contains("\\"),
+              storedPath.hasSuffix("/Containers/\(id)/Files") ||
+              storedPath.hasSuffix("/Containers/\(id)/Files/") else { return nil }
+        return base.appendingPathComponent(id, isDirectory: true)
+            .appendingPathComponent("Files", isDirectory: true)
+    }
+
     static func prefixRoot(for container: WineContainer) -> URL? {
         Storage.winePrefixes?.appendingPathComponent(
             container.prefixName, isDirectory: true)

@@ -376,7 +376,7 @@ final class AppModel: ObservableObject {
             ? (container?.renderer ?? game.renderer)
             : game.renderer
         do {
-            let environment = try profile.prepare(game)
+            let environment = try profile.prepare(game, writableRoot: writableRoot)
             try Session.launch(
                 rootFilesystem: rootFilesystem,
                 writableRoot: writableRoot,

@@ -13,9 +13,9 @@ font copy. It still needs a separately obtained SAI. The flag does not
 publish anything or change the default release inputs. See
 [local assets and redistribution](BUILD_IOS.md#local-use-runtime-assets).
 
-1. If Wine was not bundled, run `./scripts/fetch-rootfs.sh --id wine11`. Copy the resulting
-   `third_party/rootfs/wine11.zip` to the app's Documents folder and select
-   it in **Settings → Import root filesystem ZIP…**.
+1. If Wine was not bundled or already installed, choose **Download Wine 11**
+   in the first-launch wizard. If you skipped it, reopen it in **Settings →
+   Root filesystem → Set Up Wine 11…**. Manual ZIP import remains available.
 2. Extract the official [SAI2 32-bit 2026-07-02b](https://www.systemax.jp/ja/sai/devdept.html)
    archive in full. Create a container and copy the extracted folder into
    that container's `Files` directory. Use **Programs → Scan again →
@@ -48,8 +48,12 @@ Install the IA-32 MinGW compiler (`brew install mingw-w64`, or set
 ```
 
 The script fails if the built `wintab32.dll` is missing or the app's copy
-differs. In the SAI shortcut, turn on **Input and access → Apple Pencil
-via WinTab** and relaunch SAI. Check whether its WinTab warning disappears
+differs. Use `--run` to install the new app rather than opening a previously
+installed copy. In the SAI shortcut, turn on **Input and access → Apple Pencil
+via WinTab** and relaunch SAI. BoxedVN puts its driver in the active 32-bit
+Wine prefix's `C:/windows/system32`, not beside `sai2.exe`. It does not overwrite
+a different DLL already in the prefix or beside the application. Check whether
+SAI's WinTab warning disappears
 with its tablet API set to WinTab. Simulator pointer input is not a test of
 real Apple Pencil force. Physical pressure and pen accuracy require an
 iPad and Pencil; enabling the DLL alone does not simulate that hardware.

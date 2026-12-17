@@ -25,39 +25,22 @@ struct AppProfile: Codable {
     }
 
     @MainActor
-    func prepare(_ game: Game) throws -> [String] {
+    func prepare(_ game: Game, writableRoot: URL) throws -> [String] {
         var env = GameLibrary.environment(for: game)
-        let root = game.contentDirectory.standardizedFileURL.resolvingSymlinksInPath()
-        let folder = root.appendingPathComponent(game.selectedExecutable)
-            .deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath()
-        guard folder.path == root.path || folder.path.hasPrefix(root.path + "/") else {
-            throw CocoaError(.fileWriteNoPermission)
-        }
-        let dll = folder.appendingPathComponent("wintab32.dll")
-        guard let source = Bundle.main.url(forResource: "wintab32", withExtension: "dll") else {
-            if tablet { throw NSError(domain: "BoxedWin", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: "Build the tablet DLL with scripts/build-tablet.sh before packaging."
-            ]) }
-            return env
-        }
-        let manager = FileManager.default
-        let installed = manager.fileExists(atPath: dll.path)
-        if !tablet && !installed { return env }
-        if installed {
-            guard dll.resolvingSymlinksInPath().path == dll.path,
-                  manager.contentsEqual(atPath: source.path, andPath: dll.path) else {
-                if tablet { throw CocoaError(.fileWriteFileExists) }
-                return env
-            }
-        } else {
-            try manager.copyItem(at: source, to: dll)
+        let source = Bundle.main.url(forResource: "wintab32", withExtension: "dll")
+        guard let override = try WinTabDriver.prepare(
+            enabled: tablet, bundledDLL: source, prefix: writableRoot,
+            applicationFolder: game.compatibilityDirectory) else { return env }
+        if tablet {
+            Log.write("WinTab driver available in C:/windows/system32.",
+                      category: "tablet")
         }
         let key = "WINEDLLOVERRIDES="
         let overrides = env.filter { $0.hasPrefix(key) }
             .flatMap { $0.dropFirst(key.count).split(separator: ";").map(String.init) }
             .filter { !$0.lowercased().hasPrefix("wintab32=") }
         env.removeAll { $0.hasPrefix(key) }
-        env.append(key + (overrides + [tablet ? "wintab32=n" : "wintab32=b"]).joined(separator: ";"))
+        env.append(key + (overrides + ["wintab32=\(override)"]).joined(separator: ";"))
         return env
     }
 }
