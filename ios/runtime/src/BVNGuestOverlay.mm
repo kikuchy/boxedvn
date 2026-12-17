@@ -324,6 +324,7 @@ static NSString* const kBVNPerformanceBatteryKey =
 @property (nonatomic, strong) UIButton* menuButton;
 @property (nonatomic, strong) UIView* scrim;
 @property (nonatomic, strong) UIView* menuPanel;
+@property (nonatomic, strong) UIButton* closeGuestItem;
 @property (nonatomic, strong) UIButton* keyboardItem;
 @property (nonatomic, strong) UIButton* pointerItem;
 @property (nonatomic, strong) UIButton* pointerSettingsItem;
@@ -1488,6 +1489,11 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
     [self addSubview:panel];
     self.menuPanel = panel;
 
+    self.closeGuestItem = [self makePanelItemWithTitle:@"Close Windows app"
+                                                action:@selector(closeGuestWindow)
+                                           destructive:NO];
+    self.closeGuestItem.accessibilityHint =
+        @"Asks the active Windows app to close so it can ask to save changes.";
     self.keyboardItem = [self makePanelItemWithTitle:@"Show keyboard"
                                               action:@selector(toggleKeyboard)
                                          destructive:NO];
@@ -1512,6 +1518,7 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
     self.quitItem = [self makePanelItemWithTitle:@"Quit to library"
                                           action:@selector(askToQuit)
                                      destructive:YES];
+    [panel addSubview:self.closeGuestItem];
     [panel addSubview:self.keyboardItem];
     [panel addSubview:self.pointerItem];
     [panel addSubview:self.pointerSettingsItem];
@@ -2623,14 +2630,16 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
             cursor += kBVNMenuRowHeight;
         }
     } else {
-        for (UIButton* item in @[self.keyboardItem, self.pointerItem,
-                                 self.pointerSettingsItem, self.displayItem,
-                                 self.frameRateItem,
-                                 self.performanceItem,
-                                 self.performanceSettingsItem]) {
-            item.frame = CGRectMake(inset, cursor, width - inset * 2.0,
-                                    kBVNMenuRowHeight);
-            cursor += kBVNMenuRowHeight;
+        NSArray<UIButton*>* items = @[self.closeGuestItem, self.keyboardItem,
+            self.pointerItem, self.pointerSettingsItem, self.displayItem,
+            self.frameRateItem, self.performanceItem, self.performanceSettingsItem];
+        const CGFloat available = self.bounds.size.height - safe.top - safe.bottom -
+                                  kBVNOverlayMargin * 2.0;
+        const CGFloat rowHeight = MIN(kBVNMenuRowHeight,
+            MAX(36.0, floor(available / (CGFloat)items.count)));
+        for (UIButton* item in items) {
+            item.frame = CGRectMake(inset, cursor, width - inset * 2.0, rowHeight);
+            cursor += rowHeight;
         }
     }
 
@@ -2814,6 +2823,13 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
     const CGFloat half = kBVNMenuButtonSize / 2.0;
     CGPoint centre = CGPointMake(safe.left + kBVNOverlayMargin + half,
                                  safe.top + kBVNOverlayMargin + half);
+    if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) {
+        // iPadOS can reserve both top and bottom corners for window controls.
+        // Start in the bottom centre, inset from the home indicator. The
+        // menu can still be dragged to a better spot over a particular app.
+        centre = CGPointMake(CGRectGetMidX(self.bounds),
+            CGRectGetMaxY(self.bounds) - safe.bottom - kBVNOverlayMargin - half);
+    }
     centre.x = MIN(MAX(centre.x, CGRectGetMinX(travel)), CGRectGetMaxX(travel));
     centre.y = MIN(MAX(centre.y, CGRectGetMinY(travel)), CGRectGetMaxY(travel));
     return centre;
@@ -3039,6 +3055,8 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
                                            !self.performanceSettingsOpen;
 
     const BOOL confirming = self.confirmingQuit;
+    self.closeGuestItem.hidden = confirming;
+    [self.closeGuestItem setTitle:@"Close Windows app" forState:UIControlStateNormal];
     self.keyboardItem.hidden = confirming;
     self.pointerItem.hidden = confirming;
     self.pointerSettingsItem.hidden = confirming;
@@ -3088,6 +3106,23 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
     }
     [self bringSubviewToFront:self.menuButton];
     [self setNeedsLayout];
+}
+
+- (void)closeGuestWindow {
+    if (BVNRuntimeGetState() != BVNRuntimeStateRunning) {
+        [self closeMenu];
+        return;
+    }
+    // The window gets the normal close request, not a process kill or a
+    // synthetic tap on whichever control happens to be under the corner.
+    if (self.penDown) return;
+    [self releaseHeldKeys];
+    if (BVNGuestRequestCloseWindow()) {
+        [self closeMenu];
+        BVNLogWrite(BVNLogLevelInfo, "input", "Requested a normal guest window close.");
+    } else {
+        [self.closeGuestItem setTitle:@"No active window to close" forState:UIControlStateNormal];
+    }
 }
 
 - (void)toggleKeyboard {

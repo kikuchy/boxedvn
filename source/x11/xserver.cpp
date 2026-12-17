@@ -1258,6 +1258,44 @@ void XServer::mouseButton(U32 button, S32 x, S32 y, bool pressed) {
 	}
 }
 
+// Deliver the same cooperative request as an X11 window manager's close
+// button. Do not force quit a process or fall back to a mouse click.
+bool XServer::requestCloseFocusedWindow() {
+	const U32 protocols = internAtom(B("WM_PROTOCOLS"), true);
+	const U32 close = internAtom(B("WM_DELETE_WINDOW"), true);
+	if (!protocols || !close || inputFocusIsPointerRoot) return false;
+
+	for (XWindowPtr window = inputFocus; window && window != root;
+	     window = window->getParent()) {
+		if (!window->isThisAndAncestorsMapped()) continue;
+		const XPropertyPtr property = window->getProperty(protocols);
+		if (!property || property->type != XA_ATOM || property->format != 32) continue;
+		bool supported = false;
+		for (U32 offset = 0; offset + sizeof(U32) <= property->length; offset += sizeof(U32)) {
+			U32 protocol;
+			memcpy(&protocol, property->value + offset, sizeof(protocol));
+			if (protocol == close) { supported = true; break; }
+		}
+		if (!supported) continue;
+
+		const DisplayDataPtr display = getDisplayDataById(window->displayId);
+		if (!display) return false;
+		XEvent event = {};
+		event.xclient.type = ClientMessage;
+		event.xclient.serial = display->getNextEventSerial();
+		event.xclient.send_event = True;
+		event.xclient.display = display->displayAddress;
+		event.xclient.window = window->id;
+		event.xclient.message_type = protocols;
+		event.xclient.format = 32;
+		event.xclient.data.l[0] = close;
+		event.xclient.data.l[1] = getEventTime();
+		display->putEvent(event);
+		return true;
+	}
+	return false;
+}
+
 void XServer::key(U32 key, bool pressed) {
 	if (inputFocus) {
 		S32 x = 0;

@@ -110,6 +110,8 @@ bool BVNSyncGuestPresentationGeometry(void);
 uint32_t BVNGuestControlsScancodeForName(const char* name);
 
 void BVNGuestControlsSendKey(uint32_t scancode, bool down);
+// Requests cooperative closure of the active Windows/X11 window.
+bool BVNGuestRequestCloseWindow(void);
 
 // Guest pointer input, in the presenting view's bounds - which since build 65
 // are the guest resolution.  phase: 0 = move, 1 = press, 2 = release.

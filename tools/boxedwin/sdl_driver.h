@@ -45,6 +45,10 @@ static bool dispatch(KNativeInputSDL& input, std::ifstream& request, const std::
     request >> op;
     SDL_Event ev{};
     if (op == "snap") return capture(path + "frame.bmp");
+    if (op == "close-window") {
+        XServer* server = XServer::getServer(true);
+        return server && server->requestCloseFocusedWindow();
+    }
     if (op == "move" || op == "down" || op == "up") {
         int px, py;
         if (!(request >> px >> py)) return false;

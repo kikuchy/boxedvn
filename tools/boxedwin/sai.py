@@ -147,7 +147,10 @@ def exercise(d, guest, run, mode):
     until("brush", lambda im: im.getpixel((305, 328)) in ((212, 212, 255), (219, 219, 255)))
 
     incomplete = None
-    if mode == "pressure":
+    if mode == "close-window":
+        stroke(d, "F7", 485, 215, 181, 3)
+        until("unsaved-stroke", lambda im: min(widths(im, range(510, 640), 215, 15)) > 0, 30)
+    elif mode == "pressure":
         for i, (key, y) in enumerate(PRESSURE):
             stroke(d, key, 485, y, 181, 3)
             # The first stroke takes substantially longer to settle on a
@@ -187,7 +190,10 @@ def exercise(d, guest, run, mode):
                 incomplete = f"SAI {mode}: {100 - len(missing)}/100 clean cells; failed: {cells}"
                 print(incomplete, flush=True)
 
-    click(752, 12)
+    if mode == "close-window":
+        d.close_window()
+    else:
+        click(752, 12)
     # An unmodified canvas may close directly, but still check the exit
     # status and markers rather than assuming closing meant success.
     discard = until("discard", lambda im: im.getpixel((264, 243)) == (48, 48, 48)

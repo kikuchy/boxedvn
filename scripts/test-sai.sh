@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Opt-in: no downloads, no license certificate, no SAI files in the checkout.
-# Usage: scripts/test-sai.sh BOXEDWIN WINE11_ZIP SAI2_32BIT_EN_ZIP [pressure|grid|grid-burst|grid-burst-mouse]
+# Usage: scripts/test-sai.sh BOXEDWIN WINE11_ZIP SAI2_32BIT_EN_ZIP [pressure|grid|grid-burst|grid-burst-mouse|close-window]
 set -euo pipefail
 host=$(realpath "${1:?path to boxedwin}")
 wine=$(realpath "${2:?path to Wine 11 zip}")
 sai=$(realpath "${3:?path to official SAI 2 2026-07-02b 32-bit English zip}")
 mode=${4:-pressure}
 case "$mode" in
-    pressure|grid|grid-burst|grid-burst-mouse) ;;
-    *) echo "Expected pressure, grid, grid-burst, or grid-burst-mouse" >&2; exit 2 ;;
+    pressure|grid|grid-burst|grid-burst-mouse|close-window) ;;
+    *) echo "Expected pressure, grid, grid-burst, grid-burst-mouse, or close-window" >&2; exit 2 ;;
 esac
 cd "$(dirname "$0")/.."
 python=${PYTHON:-python3}

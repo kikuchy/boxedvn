@@ -29,6 +29,13 @@ publish anything or change the default release inputs. See
    after switching orientation or resizing Split View; the resolution is
    chosen at launch.
 
+If iPadOS grabs the top corner, use **BoxedVN menu → Close Windows app**.
+On iPad the draggable menu initially sits near the bottom centre. This sends
+a normal window close request to SAI, so the usual save/discard prompt can
+appear; it does not force
+the Wine session to stop. The Linux SAI regression's `close-window` mode
+exercises the same close request with an unsaved stroke.
+
 The Linux `scripts/test-wine-monitor-size.sh` probe checks that Win32 sees
 the full monitor **and** work area for a custom portrait resolution,
 not just the root size reported by Boxedwine.

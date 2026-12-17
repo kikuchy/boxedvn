@@ -87,6 +87,11 @@ extern "C" void BVNGuestControlsSendKey(U32 scancode, bool down) {
     gIOSActiveScreen->input->key(scancode, 0, down ? 1 : 0);
 }
 
+extern "C" bool BVNGuestRequestCloseWindow(void) {
+    XServer* server = XServer::getServer(true);
+    return server && server->requestCloseFocusedWindow();
+}
+
 // Guest pointer input, forwarded by the overlay.
 //
 // The overlay owns this rather than letting SDL's view receive the touch,

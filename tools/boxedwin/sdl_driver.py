@@ -55,6 +55,9 @@ class Driver:
             raise ValueError("expected -1 or 1")
         self._send(f"wheel {direction}")
 
+    def close_window(self):
+        self._send("close-window")
+
     def snap(self):
         self._send("snap")
         with Image.open(self.path / "frame.bmp") as frame:
