@@ -138,7 +138,7 @@ BoxedWine. The FEX licence is copied into the app resources as
 | Id | Source | SHA-256 |
 |----|--------|---------|
 | `wine10` | https://boxedwine.org/v2/5/TinyCore15Wine10.0.zip | `f0ed13ea…5572` |
-| `wine11` | https://boxedwine.org/v2/7/TinyCore15Wine11.0.zip | `41835c49…6493` |
+| `wine11` | https://boxedwine.org/v2/64/TinyCore15Wine11.0.zip | `dc4a5f529a53d137205d822be110bde461e0d9ffa03e19e4bd61db621523e2ec` |
 
 These are upstream Boxedwine's own builds and contain a Tiny Core Linux
 userland plus a 32-bit **Wine** (LGPL v2.1+), each component under its own
@@ -150,8 +150,16 @@ the user. The contents have **not** been reviewed for redistribution, so:
 - CI builds never bundle a root filesystem.
 - No public release should bundle one until that review has happened.
 
-`scripts/fetch-rootfs.sh --bundle` exists for local development and prints this
-warning when used.
+`scripts/fetch-rootfs.sh --bundle` and the build scripts' `--bundle-local-runtime`
+flag are for local use. The exact download pins are in
+[`scripts/dependencies.lock.sh`](scripts/dependencies.lock.sh).
+
+### Optional Japanese font
+
+`--bundle-local-runtime` includes unmodified Noto Sans CJK JP Regular (Sans2.004),
+© 2014–2021 Adobe, under the SIL Open Font License 1.1. The font copyright
+notice and full license text are included in `BoxedVNLocalRuntime/Fonts`.
+This font licence does not cover the root filesystem.
 
 ---
 
