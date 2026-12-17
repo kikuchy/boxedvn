@@ -74,3 +74,13 @@ this setting. With the option on, check whether SAI's WinTab warning disappears
 with its tablet API set to WinTab. Simulator pointer input is not a test of
 real Apple Pencil force. Physical pressure and pen accuracy require an
 iPad and Pencil; enabling the DLL alone does not simulate that hardware.
+
+## Capture a freeze without restarting
+
+While BoxedVN is still stuck in the Simulator, run
+`./scripts/capture-ios-simulator-hang.sh` on the Mac. Pass the same Simulator
+UDID as `--run` if there is more than one booted Simulator. It saves a short
+stack sample and the last part of the BoxedVN session log locally, without
+changing the app or Wine prefix. Review the files for private paths or filenames
+before sharing. Note which button you pressed and whether the guest dialog or
+BoxedVN's own floating menu still responds.
