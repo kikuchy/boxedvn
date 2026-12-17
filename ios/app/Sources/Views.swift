@@ -154,8 +154,14 @@ struct RootView: View {
         .onReceive(fullscreenChanges) { _ in
             guestFullscreen = BVNGuestLiveViewIsFullscreen()
         }
-        .alert("BoxedVN", isPresented: .constant(model.alertMessage != nil)) {
-            Button("OK") { model.alertMessage = nil }
+        .alert(model.pendingWinTabBackup == nil ? "BoxedVN" : "WinTab driver conflict",
+               isPresented: .constant(model.alertMessage != nil)) {
+            if let pending = model.pendingWinTabBackup {
+                Button("Back Up and Launch") { model.finishWinTabBackup(pending) }
+                Button("Cancel", role: .cancel) { model.finishWinTabBackup() }
+            } else {
+                Button("OK") { model.alertMessage = nil }
+            }
         } message: {
             Text(model.alertMessage ?? "")
         }

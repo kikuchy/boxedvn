@@ -27,12 +27,18 @@ struct AppProfile: Codable {
     }
 
     @MainActor
-    func prepare(_ game: Game, writableRoot: URL) throws -> [String] {
+    func prepare(_ game: Game, writableRoot: URL,
+                 approvedWinTabBackups: [WinTabDriver.Conflict] = []) throws -> [String] {
         var env = GameLibrary.environment(for: game)
         let source = Bundle.main.url(forResource: "wintab32", withExtension: "dll")
-        guard let override = try WinTabDriver.prepare(
+        guard let winTab = try WinTabDriver.prepare(
             enabled: tablet, bundledDLL: source, prefix: writableRoot,
-            applicationFolder: game.compatibilityDirectory) else { return env }
+            applicationFolder: game.compatibilityDirectory,
+            applicationRoot: game.contentDirectory,
+            approvedBackups: approvedWinTabBackups) else { return env }
+        for backup in winTab.backups {
+            Log.write("Preserved WinTab driver: \(backup.path)", category: "tablet")
+        }
         if tablet {
             Log.write("WinTab driver available in C:/windows/system32.",
                       category: "tablet")
@@ -42,7 +48,7 @@ struct AppProfile: Codable {
             .flatMap { $0.dropFirst(key.count).split(separator: ";").map(String.init) }
             .filter { !$0.lowercased().hasPrefix("wintab32=") }
         env.removeAll { $0.hasPrefix(key) }
-        env.append(key + (overrides + ["wintab32=\(override)"]).joined(separator: ";"))
+        env.append(key + (overrides + ["wintab32=\(winTab.loadOrder)"]).joined(separator: ";"))
         return env
     }
 }

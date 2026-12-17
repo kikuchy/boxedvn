@@ -31,6 +31,13 @@ final class AppModel: ObservableObject {
     @Published var installerProgressMessage = ""
     @Published private(set) var isInstallingRootFilesystem = false
     @Published var alertMessage: String?
+    @Published private(set) var pendingWinTabBackup: WinTabBackup?
+
+    struct WinTabBackup {
+        let id = UUID()
+        let game: Game
+        let conflicts: [WinTabDriver.Conflict]
+    }
 
     private var pollTimer: Timer?
     private var pollCount = 0
@@ -342,6 +349,20 @@ final class AppModel: ObservableObject {
     // MARK: - Launching
 
     func launch(_ game: Game) {
+        pendingWinTabBackup = nil
+        launch(game, approvedWinTabBackups: [])
+    }
+
+    func finishWinTabBackup(_ pending: WinTabBackup? = nil) {
+        guard let current = pendingWinTabBackup, pending == nil || pending?.id == current.id else { return }
+        pendingWinTabBackup = nil
+        alertMessage = nil
+        if let pending {
+            launch(pending.game, approvedWinTabBackups: pending.conflicts)
+        }
+    }
+
+    private func launch(_ game: Game, approvedWinTabBackups: [WinTabDriver.Conflict]) {
         guard let rootFilesystem else {
             alertMessage = "No root filesystem is installed. Import "
                          + "Boxedwine's root filesystem archive in Settings first."
@@ -376,7 +397,8 @@ final class AppModel: ObservableObject {
             ? (container?.renderer ?? game.renderer)
             : game.renderer
         do {
-            let environment = try profile.prepare(game, writableRoot: writableRoot)
+            let environment = try profile.prepare(game, writableRoot: writableRoot,
+                                                  approvedWinTabBackups: approvedWinTabBackups)
             try Session.launch(
                 rootFilesystem: rootFilesystem,
                 writableRoot: writableRoot,
@@ -397,6 +419,11 @@ final class AppModel: ObservableObject {
                 compatibilityDirectory: game.compatibilityDirectory,
                 profile: profile
             )
+        } catch let error as WinTabDriver.SetupError {
+            if case .conflictingDrivers(let conflicts) = error {
+                pendingWinTabBackup = WinTabBackup(game: game, conflicts: conflicts)
+            }
+            alertMessage = error.localizedDescription
         } catch {
             alertMessage = error.localizedDescription
         }
