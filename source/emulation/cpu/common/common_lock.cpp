@@ -22,6 +22,21 @@
  // for unaligned cases, this won't be 100% guaranteed accurate if another aligned lock access references the same memory (hopefully that would be rare to have overlapped lock instructions of different memory size)
 BOXEDWINE_MUTEX lockMutex;
 
+// A direct RAM lookup may fail for an unmapped or protected guest page.
+// Report the x86 write fault before forming an atomic_ref to host memory.
+template <typename T>
+static T* getCmpXchgRam(CPU* cpu, U32 address) {
+    auto* ptr = reinterpret_cast<T*>(cpu->memory->getRamPtr(address, sizeof(T), true));
+    if (!ptr) {
+        if (cpu->memory->isPageMapped(address >> K_PAGE_SHIFT)) {
+            cpu->thread->seg_access(address, false, true);
+        } else {
+            cpu->thread->seg_mapper(address, false, true);
+        }
+    }
+    return ptr;
+}
+
 /*
     U64 value1 = ((U64)EDX) << 32 | EAX;
     U64 value2 = cpu->memory->readq(address);
@@ -55,9 +70,11 @@ void common_cmpxchg8b_lock(CPU* cpu, U32 address) {
     } else {
         U64 value = ((U64)ECX) << 32 | EBX;
 
+        auto* p = getCmpXchgRam<LockData64>(cpu, address);
+        if (!p) {
+            return;
+        }
         cpu->fillFlags();
-
-        LockData64* p = (LockData64*)cpu->memory->getRamPtr(address, 8, true);
         std::atomic_ref<U64> mem(p->data);
 
         if (mem.compare_exchange_strong(expected, value)) {
@@ -82,11 +99,11 @@ void common_cmpxchg8b_lock(CPU* cpu, U32 address) {
     }
 */
 void common_cmpxchge32r32_lock(CPU* cpu, U32 address, U32 srcReg) {
-    cpu->dst.u32 = EAX;
     if (address & 3) {
         BOXEDWINE_CRITICAL_SECTION_WITH_MUTEX(lockMutex); // hope for the best
 
         cpu->src.u32 = cpu->memory->readd(address);
+        cpu->dst.u32 = EAX;
         cpu->result.u32 = cpu->dst.u32 - cpu->src.u32;
         if (EAX == cpu->src.u32) {
             cpu->memory->writed(address, cpu->reg[srcReg].u32);
@@ -94,7 +111,10 @@ void common_cmpxchge32r32_lock(CPU* cpu, U32 address, U32 srcReg) {
             EAX = cpu->src.u32;
         }
     } else {
-        LockData32* p = (LockData32*)cpu->memory->getRamPtr(address, 4, true);
+        auto* p = getCmpXchgRam<LockData32>(cpu, address);
+        if (!p) {
+            return;
+        }
         std::atomic_ref<U32> mem(p->data);
         U32 expected = EAX;
         U32 desired = cpu->reg[srcReg].u32;
@@ -121,11 +141,11 @@ void common_cmpxchge32r32_lock(CPU* cpu, U32 address, U32 srcReg) {
     }
 */
 void common_cmpxchge16r16_lock(CPU* cpu, U32 address, U32 srcReg) {
-    cpu->dst.u16 = AX;
     if (address & 1) {
         BOXEDWINE_CRITICAL_SECTION_WITH_MUTEX(lockMutex); // hope for the best
 
         cpu->src.u16 = cpu->memory->readw(address);
+        cpu->dst.u16 = AX;
         cpu->result.u16 = cpu->dst.u16 - cpu->src.u16;
         if (AX == cpu->src.u16) {
             cpu->memory->writew(address, cpu->reg[srcReg].u16);
@@ -133,11 +153,15 @@ void common_cmpxchge16r16_lock(CPU* cpu, U32 address, U32 srcReg) {
             AX = cpu->src.u16;
         }
     } else {
-        LockData16* p = (LockData16*)cpu->memory->getRamPtr(address, 2, true);
+        auto* p = getCmpXchgRam<LockData16>(cpu, address);
+        if (!p) {
+            return;
+        }
         std::atomic_ref<U16> mem(p->data);
         U16 expected = AX;
         U16 desired = cpu->reg[srcReg].u16;
 
+        cpu->dst.u16 = AX;
         if (!mem.compare_exchange_strong(expected, desired)) {
             AX = expected;
         }
@@ -159,7 +183,10 @@ void common_cmpxchge16r16_lock(CPU* cpu, U32 address, U32 srcReg) {
     }
 */
 void common_cmpxchge8r8_lock(CPU* cpu, U32 address, U32 srcReg) {
-    LockData8* p = (LockData8*)cpu->memory->getRamPtr(address, 1, true);
+    auto* p = getCmpXchgRam<LockData8>(cpu, address);
+    if (!p) {
+        return;
+    }
     std::atomic_ref<U8> mem(p->data);
     U8 expected = AL;
     U8 desired = *cpu->reg8[srcReg];

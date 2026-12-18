@@ -478,5 +478,8 @@ if(BOXEDWIN_TEST_INPUT AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_test(NAME boxedwin_guest_exit
             COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tools/boxedwin/test-exit.sh" "$<TARGET_FILE:boxedwin>")
         set_tests_properties(boxedwin_guest_exit PROPERTIES TIMEOUT 30)
+        add_test(NAME boxedwin_locked_cmpxchg
+            COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tools/boxedwin/test-locked-cmpxchg.sh" "$<TARGET_FILE:boxedwin>")
+        set_tests_properties(boxedwin_locked_cmpxchg PROPERTIES TIMEOUT 30)
     endif()
 endif()
