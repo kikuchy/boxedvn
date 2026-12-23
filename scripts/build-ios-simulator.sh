@@ -11,7 +11,8 @@ Builds a Release Simulator .app without Apple Developer provisioning.
 --require-tablet builds and bundles the 32-bit WinTab DLL (requires MinGW).
 --run UDID installs and launches it on the specified booted iOS Simulator.
 --bundle-local-runtime includes the pinned Wine 11 and Noto Sans CJK JP for local use.
-  BOXEDVN_WINE11_LOCAL_NTDLL may point to a locally built Wine 11.0 i386 ntdll.so.
+  Uses build/wine11-sai-history/ntdll.so if present, or an explicit
+  BOXEDVN_WINE11_LOCAL_NTDLL for a locally built Wine 11.0 i386 module.
 This build does not generate an IPA.
 HELP
 }
