@@ -52,6 +52,20 @@ struct XPixmapFormatEntry {
     }
 };
 
+// Match Xlib's minimum row stride: pad the row in bits, then convert to
+// bytes. XImage.bytes_per_line is signed even on a 64-bit host.
+inline bool xPixmapBytesPerLine(uint32_t width, uint32_t bitsPerPixel,
+                                uint32_t bitmapPad, uint32_t& stride) {
+    if (bitmapPad != 8 && bitmapPad != 16 && bitmapPad != 32)
+        return false;
+    const uint64_t rowBits = static_cast<uint64_t>(width) * bitsPerPixel;
+    const uint64_t paddedBytes = ((rowBits + bitmapPad - 1) / bitmapPad) * (bitmapPad / 8);
+    if (paddedBytes > INT32_MAX)
+        return false;
+    stride = static_cast<uint32_t>(paddedBytes);
+    return true;
+}
+
 // Returns the complete pixmap-format list for a screen whose visuals cover
 // `visualFormats`. Entries are returned in ascending depth order, which is
 // what a real server does and what makes the list readable in a client trace.

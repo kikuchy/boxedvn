@@ -98,3 +98,21 @@ BOXEDVN_TEST(pixmap_formats_are_sorted_by_depth) {
         CHECK(formats[i - 1].depth < formats[i].depth);
     }
 }
+
+BOXEDVN_TEST(ximage_scanline_padding_is_in_bits) {
+    uint32_t stride = 0;
+    CHECK(xPixmapBytesPerLine(1, 1, 32, stride));
+    CHECK_EQ(stride, 4U);
+    CHECK(xPixmapBytesPerLine(33, 1, 32, stride));
+    CHECK_EQ(stride, 8U);
+    CHECK(xPixmapBytesPerLine(127, 1, 32, stride));
+    CHECK_EQ(stride, 16U);
+    CHECK(xPixmapBytesPerLine(5, 32, 32, stride));
+    CHECK_EQ(stride, 20U);
+    CHECK(xPixmapBytesPerLine(3, 8, 16, stride));
+    CHECK_EQ(stride, 4U);
+    CHECK(xPixmapBytesPerLine(3, 8, 8, stride));
+    CHECK_EQ(stride, 3U);
+    CHECK(!xPixmapBytesPerLine(127, 1, 0, stride));
+    CHECK(!xPixmapBytesPerLine(UINT32_MAX, 32, 32, stride));
+}

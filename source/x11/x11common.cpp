@@ -2615,14 +2615,6 @@ static void x11_CreateIC(CPU* cpu) {
     kpanic("x11_CreateIC");
 }
 
-static U32 roundUp(U32 numToRound, U32 multiple)
-{
-    if (!multiple) {
-        return numToRound;
-    }
-    return ((numToRound + multiple - 1) / multiple) * multiple;
-}
-
 // XImage* XCreateImage(Display* display, Visual* visual, unsigned int depth, int format, int offset, char* data, unsigned int width, unsigned int height, int bitmap_pad, int bytes_per_line)
 static void x11_CreateImage(CPU* cpu) {
     KThread* thread = cpu->thread;
@@ -2647,8 +2639,9 @@ static void x11_CreateImage(CPU* cpu) {
     } else if (depth == 16) {
         bitmap_unit = 16;
     }
-    if (bytes_per_line == 0) {
-        bytes_per_line = roundUp((bits_per_pixel * width / 8), bitmap_pad);
+    if (bytes_per_line == 0 && !xPixmapBytesPerLine(width, bits_per_pixel, bitmap_pad, bytes_per_line)) {
+        EAX = 0;
+        return;
     }
     U32 image = thread->process->alloc(thread, sizeof(XImage));
     XImage::set(memory, image, width, height, offset, format, data, bitmap_pad, depth, bytes_per_line, bits_per_pixel, visual.red_mask, visual.green_mask, visual.blue_mask);
