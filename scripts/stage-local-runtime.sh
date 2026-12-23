@@ -33,6 +33,30 @@ fi
 
 mkdir -p "$destination/Fonts"
 cp "$wine_cache/wine11.zip" "$destination/boxedwine.zip"
+if [[ -n ${BOXEDVN_WINE11_LOCAL_NTDLL:-} ]]; then
+    # The downloaded ZIP stays pinned and untouched. A locally built ELF
+    # can replace exactly one member in this local-use build.
+    module="${BOXEDVN_WINE11_LOCAL_NTDLL}"
+    require_file "$module"
+    require_command zip
+    python3 - "$module" <<'PYTHON'
+from pathlib import Path
+import sys
+
+data = Path(sys.argv[1]).read_bytes()
+if (not data.startswith(b"\x7fELF\x01\x01") or data[16:20] != b"\x03\0\x03\0"
+        or b"wine-11.0\0" not in data):
+    sys.exit("The local overlay must be a Wine 11.0 i386 ELF shared object.")
+PYTHON
+    overlay=$(mktemp -d)
+    trap 'rm -r -- "$overlay"' EXIT
+    member=opt/wine/lib/wine/i386-unix/ntdll.so
+    mkdir -p "$overlay/$(dirname "$member")"
+    cp "$module" "$overlay/$member"
+    archive="$(cd "$destination" && pwd)/boxedwine.zip"
+    (cd "$overlay" && zip -q "$archive" "$member")
+    cmp "$module" <(unzip -p "$archive" "$member")
+fi
 cp "$cache/$font" "$destination/Fonts/$font"
 cp "$cache/Noto-OFL.txt" "$destination/Fonts/OFL.txt"
 cat > "$destination/Fonts/NOTICE.txt" <<'NOTICE'
@@ -49,3 +73,7 @@ The archive contains Wine and other third-party packages. A per-package
 license and corresponding-source review is required before redistribution.
 Noto font source: $BOXEDVN_NOTO_CJK_BASE
 NOTICE
+if [[ -n ${BOXEDVN_WINE11_LOCAL_NTDLL:-} ]]; then
+    printf '%s\n' "Local replacement: Wine 11.0 i386 ntdll.so (not in original archive)." \
+        >> "$destination/LOCAL-USE.txt"
+fi

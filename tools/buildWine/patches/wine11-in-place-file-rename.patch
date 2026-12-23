@@ -1,0 +1,97 @@
+diff --git a/dlls/ntdll/unix/file.c b/dlls/ntdll/unix/file.c
+--- a/dlls/ntdll/unix/file.c
++++ b/dlls/ntdll/unix/file.c
+@@ -5128,6 +5128,58 @@
+ }
+
+
++/* A basename without a root handle names a sibling of the open file. */
++static NTSTATUS resolve_rename_basename( HANDLE handle, UNICODE_STRING *name, WCHAR **resolved )
++{
++    OBJECT_NAME_INFORMATION *source = NULL;
++    ULONG size, len, prefix, count = name->Length / sizeof(WCHAR);
++    NTSTATUS status;
++    WCHAR *buffer;
++
++    if (!count || name->Buffer[0] == '\\') return STATUS_SUCCESS;
++    for (ULONG i = 0; i < count; ++i)
++        if (!name->Buffer[i] || IS_SEPARATOR(name->Buffer[i]) || name->Buffer[i] == ':')
++            return STATUS_OBJECT_PATH_SYNTAX_BAD;
++    if (name->Buffer[0] == '.' && (count == 1 || (count == 2 && name->Buffer[1] == '.')))
++        return STATUS_OBJECT_PATH_SYNTAX_BAD;
++
++    status = NtQueryObject( handle, ObjectNameInformation, NULL, 0, &size );
++    if (status != STATUS_INFO_LENGTH_MISMATCH && status != STATUS_BUFFER_OVERFLOW) return status;
++    if (!(source = malloc( size ))) return STATUS_NO_MEMORY;
++    status = NtQueryObject( handle, ObjectNameInformation, source, size, NULL );
++    if (status) goto done;
++
++    prefix = source->Name.Length / sizeof(WCHAR);
++    while (prefix && source->Name.Buffer[prefix - 1] != '\\') --prefix;
++    if (!prefix || source->Name.Buffer[0] != '\\')
++    {
++        status = STATUS_OBJECT_PATH_SYNTAX_BAD;
++        goto done;
++    }
++    len = (prefix + count + 1) * sizeof(WCHAR);
++    if (len > USHRT_MAX)
++    {
++        status = STATUS_NAME_TOO_LONG;
++        goto done;
++    }
++    if (!(buffer = malloc( len )))
++    {
++        status = STATUS_NO_MEMORY;
++        goto done;
++    }
++    memcpy( buffer, source->Name.Buffer, prefix * sizeof(WCHAR) );
++    memcpy( buffer + prefix, name->Buffer, name->Length );
++    buffer[prefix + count] = 0;
++    name->Buffer = *resolved = buffer;
++    name->Length = len - sizeof(WCHAR);
++    name->MaximumLength = len;
++
++done:
++    free( source );
++    return status;
++}
++
++
+ /******************************************************************************
+  *              NtSetInformationFile   (NTDLL.@)
+  */
+@@ -5365,6 +5417,7 @@
+             UNICODE_STRING name_str, nt_name;
+             OBJECT_ATTRIBUTES attr;
+             char *unix_name;
++            WCHAR *resolved = NULL;
+
+             if (class == FileRenameInformation)
+                 flags = info->ReplaceIfExists ? FILE_RENAME_REPLACE_IF_EXISTS : 0;
+@@ -5374,9 +5427,18 @@
+             if (flags & ~(FILE_RENAME_REPLACE_IF_EXISTS | FILE_RENAME_IGNORE_READONLY_ATTRIBUTE))
+                 FIXME( "unsupported flags: %#x\n", flags );
+
++            if (info->FileNameLength > len - offsetof(FILE_RENAME_INFORMATION, FileName) ||
++                info->FileNameLength > USHRT_MAX - sizeof(WCHAR) ||
++                info->FileNameLength % sizeof(WCHAR))
++            {
++                status = STATUS_INVALID_PARAMETER_3;
++                break;
++            }
+             name_str.Buffer = info->FileName;
+             name_str.Length = info->FileNameLength;
+             name_str.MaximumLength = info->FileNameLength + sizeof(WCHAR);
++            if (!info->RootDirectory &&
++                (status = resolve_rename_basename( handle, &name_str, &resolved ))) break;
+             InitializeObjectAttributes( &attr, &name_str, OBJ_CASE_INSENSITIVE, info->RootDirectory, NULL );
+             status = get_nt_and_unix_names( &attr, &nt_name, &unix_name, FILE_OPEN_IF, TRUE );
+             if (status == STATUS_SUCCESS || status == STATUS_NO_SUCH_FILE)
+@@ -5397,6 +5459,7 @@
+             }
+             free( unix_name );
+             free( nt_name.Buffer );
++            free( resolved );
+         }
+         else status = STATUS_INVALID_PARAMETER_3;
+         break;
