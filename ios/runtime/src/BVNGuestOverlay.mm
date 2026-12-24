@@ -41,6 +41,7 @@
 
 #include <time.h>
 #include "BVNRuntime.h"
+#include "softwaredrawphases.h"
 #include "boxedpen.h"
 #include "BVNCanvasPan.h"
 #include "BVNTabletContact.h"
@@ -470,6 +471,7 @@ struct SoftwarePerformance {
     double lastTouchMs = -1, lastTouchTime = 0;
     uint64_t frames = 0, updatedFrames = 0, bytes = 0, renderMicros = 0, samples = 0;
     uint64_t processCpu = 0, mainCpu = 0, presentMicros = 0;
+    boxedvn::SoftwareFlushPhases pairedFlush;
 };
 static SoftwarePerformance gSoftwarePerformance;
 static uint64_t gSoftwareUpdateCount = 0;
@@ -510,12 +512,16 @@ static void BVNReportSoftwarePerformance(double now) {
     if (stats.updatedFrames || stats.samples || flushCount) {
         const double updated = stats.updatedFrames;
         const double samples = stats.samples;
+        const auto& paired = stats.pairedFlush;
+        const double pairedDivisor = 1000.0 * (paired.count ? paired.count : 1);
         const auto msg = [NSString stringWithFormat:
             @"BOXEDVN_X11_SDL fps=%.1f updates/s=%.1f upload_MiB/s=%.2f "
              "render_mean_ms=%.2f cpu_process_pct=%.1f cpu_main_pct=%.1f "
              "touch_samples=%llu touch_delivery_mean_ms=%.2f "
              "touch_to_update_mean_ms=%.2f touch_to_update_max_ms=%.2f "
-             "present_mean_ms=%.2f xflush/s=%.1f xflush_wall_mean_ms=%.2f",
+             "present_mean_ms=%.2f xflush/s=%.1f xflush_wall_mean_ms=%.2f "
+             "paired_flush_frames=%llu paired_queue_mean_ms=%.2f "
+             "paired_before_present_mean_ms=%.2f paired_present_mean_ms=%.2f",
             stats.frames / elapsed, updated / elapsed,
             stats.bytes / (1048576.0 * elapsed),
             updated ? stats.renderMicros / (1000.0 * updated) : 0.0,
@@ -524,7 +530,9 @@ static void BVNReportSoftwarePerformance(double now) {
             (unsigned long long)stats.samples, samples ? stats.deliverySum / samples : 0.0,
             samples ? stats.touchSum / samples : 0.0, stats.touchMax,
             updated ? stats.presentMicros / (1000.0 * updated) : 0.0,
-            flushCount / elapsed, flushCount ? flushMicros / (1000.0 * flushCount) : 0.0];
+            flushCount / elapsed, flushCount ? flushMicros / (1000.0 * flushCount) : 0.0,
+            (unsigned long long)paired.count, paired.queueMicros / pairedDivisor,
+            paired.beforePresentMicros / pairedDivisor, paired.presentMicros / pairedDivisor];
         BVNLogWrite(BVNLogLevelInfo, "graphics", msg.UTF8String);
     }
     stats.windowStart = now;
@@ -533,6 +541,7 @@ static void BVNReportSoftwarePerformance(double now) {
     stats.frames = stats.updatedFrames = stats.bytes = stats.renderMicros = stats.samples = 0;
     stats.touchSum = stats.touchMax = stats.deliverySum = 0;
     stats.presentMicros = 0;
+    stats.pairedFlush = {};
 }
 
 static std::atomic<double> gLivePerformanceFps {0.0};
@@ -3751,7 +3760,8 @@ extern "C" void BVNGuestPerformanceFramePresented(void) {
 
 extern "C" void BVNGuestSoftwareFrameSubmitted(uint64_t uploadedBytes,
                                                  uint64_t renderMicros,
-                                                 uint64_t presentMicros) {
+                                                 uint64_t presentMicros,
+                                                 bool fromFlush, uint64_t queueMicros) {
     BVNGuestPerformanceFramePresented();
     auto& stats = gSoftwarePerformance;
     ++stats.frames;
@@ -3761,6 +3771,7 @@ extern "C" void BVNGuestSoftwareFrameSubmitted(uint64_t uploadedBytes,
     stats.bytes += uploadedBytes;
     stats.renderMicros += renderMicros;
     stats.presentMicros += presentMicros;
+    stats.pairedFlush.record({fromFlush, queueMicros}, uploadedBytes, renderMicros, presentMicros);
     if (stats.pendingTouch) {
         const double now = CACurrentMediaTime();
         const double delay = (now - stats.pendingTouch) * 1000;

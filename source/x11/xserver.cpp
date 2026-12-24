@@ -17,6 +17,9 @@
  */
 
 #include "boxedwine.h"
+#ifdef BOXEDWINE_IOS
+#include <chrono>
+#endif
 #include "x11.h"
 #include "x11bridge64.h"
 #include "knativesystem.h"
@@ -413,18 +416,25 @@ bool XServer::draw(bool drawNow) {
 		return false;
 #endif
 	}
+#ifdef BOXEDWINE_IOS
+	using DrawClock = std::chrono::steady_clock;
+	const auto dispatched = drawNow ? DrawClock::now() : DrawClock::time_point{};
+	screen->getInput()->runOnUiThread([screen, this, dispatched, drawNow]() {
+		const boxedvn::SoftwareDrawTiming timing{drawNow, drawNow ? (U64)
+			std::chrono::duration_cast<std::chrono::microseconds>(DrawClock::now() - dispatched).count() : 0};
+#else
 	screen->getInput()->runOnUiThread([screen, this]() {
-		bool childWasDrawn = false;
+		const boxedvn::SoftwareDrawTiming timing{};
+#endif
 
 		screen->clear();
-		root->iterateMappedChildrenBackToFront([&childWasDrawn](XWindowPtr child) {
+		root->iterateMappedChildrenBackToFront([](XWindowPtr child) {
 			if (child->c_class == InputOutput) {
 				child->draw();
-				childWasDrawn = true;
 			}
 			return true;
 			}, true);		
-		screen->present();
+		screen->present(timing);
 	});
 	return true;
 }

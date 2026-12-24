@@ -88,7 +88,7 @@ public:
 
     void clear() override;
     void putBitsOnWnd(U32 id, U8* bits, U32 bitsPerPixel, U32 srcPitch, S32 dstX, S32 dstY, U32 width, U32 height, U32* palette, bool isDirty, const NativeDirtyRect* damage) override;
-    void present() override;
+    void present(boxedvn::SoftwareDrawTiming timing = {}) override;
     bool presentedSinceLastCheck() override;
     void clearTextureCache(U32 id) override;
     bool canBltToScreen() override;

@@ -1,0 +1,30 @@
+// Host stages of one software-backend frame submission. GPLv2.
+#pragma once
+#include <cstdint>
+
+namespace boxedvn {
+
+// The draw request and its UI callback carry this by value; a cached redraw
+// and an unrelated XFlush can never be paired by a global "last" timestamp.
+struct SoftwareDrawTiming {
+    bool fromFlush = false;
+    std::uint64_t queueMicros = 0;
+};
+
+struct SoftwareFlushPhases {
+    std::uint64_t count = 0;
+    std::uint64_t queueMicros = 0;
+    std::uint64_t beforePresentMicros = 0;
+    std::uint64_t presentMicros = 0;
+
+    void record(SoftwareDrawTiming timing, std::uint64_t uploadBytes,
+                std::uint64_t render, std::uint64_t present) {
+        if (!timing.fromFlush || !uploadBytes || present > render) return;
+        ++count;
+        queueMicros += timing.queueMicros;
+        beforePresentMicros += render - present;
+        presentMicros += present;
+    }
+};
+
+} // namespace boxedvn

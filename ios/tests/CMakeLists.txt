@@ -51,6 +51,7 @@ add_executable(boxedvn_tests
     test_boot_diagnostics.cpp
     test_pixmap_formats.cpp
     test_software_texture_upload.cpp
+    test_software_draw_phases.cpp
     test_x11_layout64.cpp
     test_x11_bridge64_policy.cpp
     test_sse42_string_compare.cpp

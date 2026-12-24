@@ -20,8 +20,15 @@ with an upload. `present_mean_ms` times SDL submission within that render
 duration; the remainder also includes CPU texture staging. `xflush_wall_mean_ms`
 is the guest's elapsed time in a software XFlush that requested a draw,
 including the wait for the UI thread and any render work. These may overlap:
-do not add flush and present time together. The CPU percentages measure the
-whole app and its main
+do not add flush and present time together. The `paired_*` means all use
+the same `paired_flush_frames` cohort, counting only XFlush-driven submissions
+with a texture upload. The phases are time from dispatch to the UI callback,
+time spent there before SDL_RenderPresent, and time inside SDL_RenderPresent.
+When the logged SDL renderer is Metal, the last phase can include drawable
+acquisition and command encoding, not just scheduling a display. Neither it
+nor a completed SDL call measures when the panel showed the frame. Zero paired
+frames means no matched samples; do not interpret the placeholder means as
+measured zero. The CPU percentages measure the whole app and its main
 thread; 100% is one core. A high worker-thread CPU load can justify recording
 a Time Profiler trace while drawing, but does not by itself prove the
 interpreter is the hotspot. Look for time in NormalCPU instruction handlers

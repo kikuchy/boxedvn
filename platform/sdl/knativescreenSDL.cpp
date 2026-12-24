@@ -36,7 +36,8 @@ extern "C" void BVNAttachGuestWindowToScene(void);
 extern "C" bool BVNGuestPresentationContentRect(int* x, int* y, int* w, int* h);
 // The startup notice is UIKit text over SDL's backdrop; see BVNGuestOverlay.mm.
 extern "C" void BVNGuestStartupNoticeSetVisible(bool visible);
-extern "C" void BVNGuestSoftwareFrameSubmitted(U64 uploadedBytes, U64 renderMicros, U64 presentMicros);
+extern "C" void BVNGuestSoftwareFrameSubmitted(U64 uploadedBytes, U64 renderMicros,
+                                                U64 presentMicros, bool fromFlush, U64 queueMicros);
 extern "C" void BVNGuestStartupNoticeSetProgress(size_t allocationCount);
 extern "C" void BVNGuestCursorDefine(U32 id, const U8* bgraPixels,
                                       int width, int height,
@@ -591,7 +592,10 @@ void KNativeScreenSDL::putBitsOnWnd(U32 id, U8* bits, U32 bitsPerPixel, U32 srcP
     }
 }
 
-void KNativeScreenSDL::present() {
+void KNativeScreenSDL::present(boxedvn::SoftwareDrawTiming timing) {
+#ifndef BOXEDWINE_IOS
+    (void)timing;
+#endif
     if (KSystem::videoOption != VIDEO_NO_WINDOW) {
 #ifdef BOXEDWINE_IOS
         // UIKit can rotate or resize the Metal view after this renderer was
@@ -622,7 +626,8 @@ void KNativeScreenSDL::present() {
             const U64 hz = SDL_GetPerformanceFrequency();
             BVNGuestSoftwareFrameSubmitted(softwareUploadBytes,
                 (end - softwareFrameStart) * 1000000ull / hz,
-                (end - presentStart) * 1000000ull / hz);
+                (end - presentStart) * 1000000ull / hz,
+                timing.fromFlush, timing.queueMicros);
 #endif
         }
     }
@@ -1310,6 +1315,10 @@ void KNativeScreenSDL::recreateMainWindow() {
             }
 #ifdef BOXEDWINE_IOS
             if (renderer) {
+                SDL_RendererInfo info{};
+                if (!SDL_GetRendererInfo(renderer, &info) && info.name) {
+                    klog_fmt("BOXEDVN_X11_SDL_RENDERER backend=%s", info.name);
+                }
                 // SDL's UIKit backend intentionally ignores the requested
                 // window size and fills the screen. Without a logical size,
                 // its native view stretches (for example) an 800x600 guest to
