@@ -31,6 +31,11 @@ acquisition and command encoding. With the patched iOS SDL2, the
 `paired_drawable_calls` counter and `paired_drawable_total_per_frame_ms` isolate
 time in the existing `nextDrawable` call, averaged over all paired frames.
 Zero calls means there is no drawable timing to interpret.
+`BOXEDVN_X11_DISPLAY` samples Metal's `presentedTime` on at most eight
+matched frames per second. It estimates oldest pending touch to drawable
+presentation and logs request-to-presentation separately. It does not prove
+which specific pixel the touch caused, nor measure panel scanout or photons.
+Zero/invalid presentation timestamps are counted as skipped.
 Neither phase
 nor a completed SDL call measures when the panel showed the frame. Zero paired
 frames means no matched samples; do not interpret the placeholder means as

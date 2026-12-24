@@ -42,6 +42,11 @@ extern "C" void BVNGuestSoftwareFrameSubmitted(U64 uploadedBytes, U64 renderMicr
                                                 U64 drawableMicros);
 extern "C" Uint64 SDL_BoxedVNTrackMetalDrawable(SDL_bool active, Uint32* calls)
     __attribute__((weak_import));
+using SoftwareDrawablePresented = void (*)(double, double, double);
+extern "C" void SDL_BoxedVNObserveMetalPresentation(double touch, SoftwareDrawablePresented callback)
+    __attribute__((weak_import));
+extern "C" double BVNGuestTakeDisplaySampleTouch(void);
+extern "C" void BVNGuestRecordDisplaySample(double touch, double request, double presentation);
 extern "C" void BVNGuestStartupNoticeSetProgress(size_t allocationCount);
 extern "C" void BVNGuestCursorDefine(U32 id, const U8* bgraPixels,
                                       int width, int height,
@@ -636,9 +641,15 @@ void KNativeScreenSDL::present(boxedvn::SoftwareDrawTiming timing) {
                 afterBatch = SDL_GetPerformanceCounter();
             }
 #endif
+#ifdef BOXEDWINE_IOS
+            const double touch = matched && SDL_BoxedVNObserveMetalPresentation ?
+                BVNGuestTakeDisplaySampleTouch() : 0.0;
+            if (touch) SDL_BoxedVNObserveMetalPresentation(touch, BVNGuestRecordDisplaySample);
+#endif
             SDL_RenderPresent(renderer);
 #ifdef BOXEDWINE_IOS
             const U64 end = SDL_GetPerformanceCounter();
+            if (touch) SDL_BoxedVNObserveMetalPresentation(0.0, nullptr);
             const U64 hz = SDL_GetPerformanceFrequency();
             Uint32 drawableCalls = 0;
             const Uint64 drawableTicks = trackDrawable ?

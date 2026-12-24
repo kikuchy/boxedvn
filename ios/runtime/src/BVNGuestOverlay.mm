@@ -474,6 +474,37 @@ struct SoftwarePerformance {
     boxedvn::SoftwareFlushPhases pairedFlush;
 };
 static SoftwarePerformance gSoftwarePerformance;
+static double gLastDisplayProbe = 0;
+struct SoftwareDisplaySamples {
+    unsigned count = 0;
+    unsigned skipped = 0;
+    double requestSumMs = 0, touchSumMs = 0, touchMaxMs = 0;
+};
+// Metal calls addPresentedHandler blocks off the main thread.
+static std::mutex gSoftwareDisplayMutex;
+static SoftwareDisplaySamples gSoftwareDisplaySamples;
+
+extern "C" double BVNGuestTakeDisplaySampleTouch(void) {
+    const double touch = gSoftwarePerformance.pendingTouch;
+    const double now = CACurrentMediaTime();
+    if (touch <= 0 || now - touch > 0.25 || now - gLastDisplayProbe < 0.125) return 0;
+    gLastDisplayProbe = now;
+    return touch;
+}
+
+extern "C" void BVNGuestRecordDisplaySample(double touch, double request, double presented) {
+    std::lock_guard<std::mutex> lock(gSoftwareDisplayMutex);
+    auto& display = gSoftwareDisplaySamples;
+    if (!(touch > 0 && request >= touch && presented >= request && presented - touch <= 2.0)) {
+        ++display.skipped;
+        return;
+    }
+    const double total = (presented - touch) * 1000;
+    ++display.count;
+    display.requestSumMs += (presented - request) * 1000;
+    display.touchSumMs += total;
+    display.touchMaxMs = MAX(display.touchMaxMs, total);
+}
 static uint64_t gSoftwareUpdateCount = 0;
 // XFlush is timed on guest threads. Keep it separate from main-thread stats.
 static std::atomic<uint64_t> gSoftwareFlushTimes{0};
@@ -509,6 +540,21 @@ static void BVNReportSoftwarePerformance(double now) {
     }
     const uint64_t flushMicros = gSoftwareFlushTimes.exchange(0, std::memory_order_relaxed);
     const uint64_t flushCount = gSoftwareFlushCount.exchange(0, std::memory_order_relaxed);
+    SoftwareDisplaySamples display;
+    {
+        std::lock_guard<std::mutex> lock(gSoftwareDisplayMutex);
+        display = gSoftwareDisplaySamples;
+        gSoftwareDisplaySamples = {};
+    }
+    if (display.count || display.skipped) {
+        NSString* msg = [NSString stringWithFormat:
+            @"BOXEDVN_X11_DISPLAY samples=%u skipped=%u touch_to_display_mean_ms=%.2f "
+             "touch_to_display_max_ms=%.2f request_to_display_mean_ms=%.2f",
+            display.count, display.skipped,
+            display.count ? display.touchSumMs / display.count : 0.0, display.touchMaxMs,
+            display.count ? display.requestSumMs / display.count : 0.0];
+        BVNLogWrite(BVNLogLevelInfo, "graphics", msg.UTF8String);
+    }
     if (stats.updatedFrames || stats.samples || flushCount) {
         const double updated = stats.updatedFrames;
         const double samples = stats.samples;
