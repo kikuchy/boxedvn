@@ -173,7 +173,11 @@ final class Player: UIViewController, WKScriptMessageHandlerWithReply, WKNavigat
         if !mountName.isEmpty {
             alert.addAction(UIAlertAction(title: "割り当てを解除", style: .default) { _ in self.changeFolder(nil) })
             alert.addAction(UIAlertAction(title: "D: の書き込みを反映", style: .default) { _ in
-                self.flush { self.announce($0 ?? "選んだフォルダへの反映を確認しました。") }
+                self.mounting = true
+                self.flush { error in
+                    self.mounting = false
+                    self.announce(error ?? "選んだフォルダへの反映を確認しました。")
+                }
             })
         }
         alert.addAction(UIAlertAction(title: "閉じる", style: .cancel))
@@ -192,12 +196,17 @@ final class Player: UIViewController, WKScriptMessageHandlerWithReply, WKNavigat
         DispatchQueue.main.async { self.present(confirm, animated: true) }
     }
     private func flush(_ done: @escaping (String?) -> Void) {
+        guard !mountName.isEmpty else { done(nil); return }
+        let fallback = "D: の反映を確認できません。作品を閉じずに、もう一度お試しください。"
+        web.isUserInteractionEnabled = false
         Task { @MainActor in
-            do {
-                _ = try await web.callAsyncJavaScript("return await window.BVNFlush?.() ?? null",
-                    arguments: [:], in: nil, contentWorld: .page)
-                done(nil)
-            } catch { done("D: の反映を確認できません。\n" + error.localizedDescription) }
+            let result = try? await web.callAsyncJavaScript("return await window.BVNFlush?.() ?? null",
+                arguments: [:], in: nil, contentWorld: .page) as? [String: Any]
+            web.isUserInteractionEnabled = true
+            if result?["ok"] as? Bool == true { done(nil) }
+            else if let reason = result?["error"] as? String {
+                done("D: の反映を確認できません。作品を閉じないでください。\n" + String(reason.prefix(120)))
+            } else { done(fallback) }
         }
     }
     private func changeFolder(_ url: URL?) {

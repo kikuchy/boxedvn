@@ -5,7 +5,7 @@
     const state = value => bridge("state", [], {value}).catch(() => {});
     const permission = async () => "granted";
     let mounted = null, viewport = null, surface = 0, running = false, report = "", resizeTimer = 0;
-    let listingCount = 0, listingBytes = 0, driveProblem = "";
+    let listingCount = 0, listingBytes = 0;
     const payload = bytes => {
         let value = "";
         for (let i = 0; i < bytes.length; i += 8192)
@@ -109,9 +109,10 @@
     const showHostFailure = logHostFolderMessage;
     logHostFolderMessage = (message, isError) => {
         showHostFailure(message, isError);
-        if (isError) { driveProblem = message; state("D: " + message); }
-        else if (message?.startsWith("Synced D:")) { driveProblem = ""; state("running"); }
-        else if (message?.includes("conflicting path")) { driveProblem = message; state("D: 同時更新を検出しました。"); }
+        if (isError) state(message?.includes("conflicting path")
+            ? "D: に反映できない変更があります。作品を閉じず、D:メニューから反映を確認してください。"
+            : "D: " + message);
+        // FSFS logs "Synced" even if this same automatic sync skipped files.
     };
     isHostFolderAccessSupported = () => true;
     getAutoRun = () => true; // The folder grant already came from the native picker.
@@ -119,11 +120,26 @@
     getHostFolderHandleForMount = async () => { await hello; return mounted; };
 
     window.BVNFlush = async () => {
-        if (running && typeof Config !== "undefined" && Config.hostFolderMounted) {
-            await syncHostFolderMount(false);
-            if (driveProblem) throw Error(driveProblem);
+        try {
+            await hello;
+            const mount = running && Config.hostFolderEnabled && getHostFolderMount();
+            if (!mounted || !mount || typeof mount.type?.syncfs !== "function")
+                throw Error("D: の準備ができていません。");
+            // Unlike the browser shell's wrapper, keep the reconciliation result.
+            const result = await new Promise((resolve, reject) =>
+                mount.type.syncfs(mount, false, (err, result) => err ? reject(err) : resolve(result)));
+            if (!Array.isArray(result?.conflicts))
+                throw Error("書き込み結果を取得できませんでした。");
+            if (result.conflicts.length) {
+                const path = result.conflicts[0].path.slice(mount.mountpoint.length + 1).split("/").map(BVNFilename.decode).join("/");
+                throw Error(`${path} など ${result.conflicts.length} 件に未反映の変更があります。`);
+            }
+            if (mount.fsfsPersistState)
+                throw Error("書き込み処理中です。少し待ってからもう一度お試しください。");
+            return {ok: true};
+        } catch (error) {
+            return {ok: false, error: String(error.message || error)};
         }
-        return true;
     };
     const originalStart = startEmulator;
     startEmulator = () => {
@@ -134,7 +150,7 @@
         running = true;
         writeViewport();
         originalStart();
-        state("running");
+        if (!mounted || Config.hostFolderEnabled) state("running");
         setInterval(() => {
             try {
                 if (FS.analyzePath(ROOT + "/tmp/bvn-viewport-result.txt").exists) {
