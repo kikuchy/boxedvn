@@ -1,0 +1,204 @@
+diff --git a/platform/sdl/knativeinputSDL.cpp b/platform/sdl/knativeinputSDL.cpp
+index 95e9baa..c9f0055 100644
+--- a/platform/sdl/knativeinputSDL.cpp
++++ b/platform/sdl/knativeinputSDL.cpp
+@@ -44,6 +44,9 @@
+ #ifdef __EMSCRIPTEN__
+ #include <emscripten/emscripten.h>
+ #include <emscripten/em_asm.h>
++#ifndef BOXEDWINE_MULTI_THREADED
++#include "boxedpen.h"
++#endif
+ 
+ extern "C" EMSCRIPTEN_KEEPALIVE void boxedwineEmscriptenMouseMove(int x, int y, U32 relative) {
+     KNativeScreenPtr screen = KNativeSystem::getScreen();
+@@ -86,6 +89,33 @@ extern "C" EMSCRIPTEN_KEEPALIVE void boxedwineEmscriptenMouseButton(U32 down, U3
+     }
+ }
+ 
++#ifndef BOXEDWINE_MULTI_THREADED
++extern "C" EMSCRIPTEN_KEEPALIVE void boxedwineEmscriptenPen(
++        int x, int y, U32 phase, U32 pressure, U32 ms, int altitude, int azimuth) {
++    KNativeScreenPtr screen = KNativeSystem::getScreen();
++    auto input = screen ? std::static_pointer_cast<KNativeInputSDL>(screen->getInput()) : nullptr;
++    if (!input || phase > 3 || input->screenWidth() < 2 || input->screenHeight() < 2)
++        return;
++    const auto normalize = [](int guest, U32 dimension) -> U32 {
++        const int last = static_cast<int>(dimension - 1);
++        return static_cast<U32>((static_cast<U64>(std::max(0, std::min(guest, last))) *
++                                65535 + last / 2) / last);
++    };
++    // The WinTab hook needs the pressure packet before the mouse edge.
++    const bool contact = phase == 0 || phase == 1;
++    boxedPen.push({0, ms, normalize(input->xFromScreen(x), input->screenWidth()),
++                    normalize(input->yFromScreen(y), input->screenHeight()),
++                    contact ? std::min(pressure, 4095u) : 0, contact, 1,
++                    std::max(0, std::min(altitude, 900)), std::max(0, std::min(azimuth, 3599))});
++    input->setEmscriptenMousePosition(x, y);
++    if (phase == 1 || phase == 3) {
++        input->mouseMove(x, y, false);
++    } else {
++        input->mouseButton(phase == 0, 0, x, y);
++    }
++}
++#endif
++
+ extern "C" EMSCRIPTEN_KEEPALIVE void boxedwineEmscriptenKey(U32 sdlScanCode, U32 key, U32 down) {
+     KNativeScreenPtr screen = KNativeSystem::getScreen();
+     KNativeInputPtr input = screen ? screen->getInput() : nullptr;
+@@ -265,7 +295,109 @@ static void boxedwineInstallEmscriptenInputHandlers() {
+     }, true);
+ #endif
+ 
++#if !defined(BOXEDWINE_MULTI_THREADED)
++    // Opt-in: the matching guest WinTab DLL is required.
++    var penId = null;
++    var lastPenPoint = null;
++    var penHoverTime = -Infinity;
++    var penOptions = new URLSearchParams(window.location.search);
++    if (penOptions.get('webpen') === '1') {
++        var virtualPenHover = penOptions.get('webpen-virtual-hover') === '1';
++        canvas.style.touchAction = 'none';
++        activeCanvasRect().style.touchAction = 'none';
++        function sendPen(point, event, phase) {
++            var pressure = event && Number.isFinite(event.pressure) ? event.pressure : 0;
++            var altitude = event && Number.isFinite(event.altitudeAngle) ? event.altitudeAngle : Math.PI / 2;
++            var azimuth = event && Number.isFinite(event.azimuthAngle) ? event.azimuthAngle : 0;
++            _boxedwineEmscriptenPen(point.x, point.y, phase,
++                Math.round(Math.max(0, Math.min(1, pressure)) * 4095),
++                (event ? event.timeStamp : performance.now()) >>> 0,
++                Math.round(altitude * 1800 / Math.PI),
++                Math.min(3599, Math.round((azimuth % (2 * Math.PI)) * 1800 / Math.PI)));
++        }
++        function releasePen(event) {
++            if (penId === null || (event && event.pointerId !== penId)) {
++                return;
++            }
++            if (event) {
++                event.preventDefault();
++                event.stopImmediatePropagation();
++            }
++            var point = event && event.type === 'pointerup' ? canvasPoint(event, true) : lastPenPoint;
++            sendPen(point || lastPenPoint, event, 2);
++            penId = null;
++            lastPenPoint = null;
++        }
++        window.addEventListener('pointerdown', function(event) {
++            if (event.pointerType !== 'pen' || !event.isPrimary || event.button !== 0 ||
++                penId !== null || capturingMouse || document.pointerLockElement) {
++                return;
++            }
++            var surface = activeCanvasRect();
++            var point = event.target === surface || event.target === canvas ? canvasPoint(event, false) : null;
++            if (!point) {
++                return;
++            }
++            // Prevent duplicate compatibility mouse button events.
++            event.preventDefault();
++            event.stopImmediatePropagation();
++            canvas.focus();
++            penId = event.pointerId;
++            lastPenPoint = point;
++            try { event.target.setPointerCapture(penId); } catch (error) {}
++            // A device without pen hover can enter the digitizing context
++            // at contact. Publish only a zero-pressure noncontact sample
++            // before the regular pointer down, not an extra ink sample.
++            if (virtualPenHover && event.timeStamp - penHoverTime > 90) {
++                sendPen(point, event, 3);
++            }
++            sendPen(point, event, 0);
++        }, true);
++        window.addEventListener('pointermove', function(event) {
++            if (event.pointerType !== 'pen') {
++                return;
++            }
++            if (penId === null) {
++                if (event.buttons || (event.target !== canvas && event.target !== activeCanvasRect())) {
++                    return;
++                }
++                var hover = canvasPoint(event, false);
++                if (hover && !hover.relative) {
++                    penHoverTime = event.timeStamp;
++                    sendPen(hover, event, 3);
++                }
++                return;
++            }
++            if (event.pointerId !== penId) {
++                return;
++            }
++            event.preventDefault();
++            event.stopImmediatePropagation();
++            var point = canvasPoint(event, true);
++            if (point && !point.relative) {
++                lastPenPoint = point;
++                sendPen(point, event, 1);
++            }
++        }, true);
++        window.addEventListener('pointerup', releasePen, true);
++        window.addEventListener('pointercancel', releasePen, true);
++        window.addEventListener('lostpointercapture', releasePen, true);
++        window.addEventListener('blur', function() { releasePen(null); });
++        window.addEventListener('pagehide', function() { releasePen(null); });
++        document.addEventListener('visibilitychange', function() {
++            if (document.hidden) { releasePen(null); }
++        });
++    }
++#endif
++
+     window.addEventListener('mousemove', function(event) {
++#if !defined(BOXEDWINE_MULTI_THREADED)
++        if (penId !== null || (event.timeStamp >= penHoverTime && event.timeStamp - penHoverTime <= 1)) {
++            event.preventDefault();
++            event.stopImmediatePropagation();
++            return;
++        }
++#endif
+         if (document.pointerLockElement === canvas) {
+             var rectCanvas = activeCanvasRect();
+             var rect = rectCanvas.getBoundingClientRect();
+diff --git a/source/kernel/syscall.cpp b/source/kernel/syscall.cpp
+index 1b5e0c4..8c7384d 100644
+--- a/source/kernel/syscall.cpp
++++ b/source/kernel/syscall.cpp
+@@ -17,6 +17,13 @@
+  */
+ 
+ #include "boxedwine.h"
++#if defined(__EMSCRIPTEN__) && !defined(BOXEDWINE_MULTI_THREADED)
++#include "boxedpen.h"
++#ifdef BOXEDWINE_WEB_PEN_TEST
++#include "../../tools/boxedwin/patterns.h"
++#include <emscripten/em_asm.h>
++#endif
++#endif
+ 
+ #include "kinotify.h"
+ 
+@@ -2703,6 +2710,27 @@ void ksyscall(CPU* cpu, U32 eipCount) {
+             return;
+         }
+     }
++#if defined(__EMSCRIPTEN__) && !defined(BOXEDWINE_MULTI_THREADED)
++    if (EAX == BOXED_PEN_READ) {
++        const U32 dest = ARG1;
++        BOXEDWINE_CRITICAL_SECTION_WITH_MUTEX(cpu->memory->mutex);
++        if (ARG2 != sizeof(BoxedPen) || dest > UINT32_MAX - (sizeof(BoxedPen) - 1) ||
++            !cpu->memory->canWrite(dest, sizeof(BoxedPen))) {
++            result = -K_EFAULT;
++        } else {
++#ifdef BOXEDWINE_WEB_PEN_TEST
++            static const bool seeded = [] {
++                if (EM_ASM_INT({return new URLSearchParams(window.location.search).get('webpen-fixture') === '1';}))
++                    for (unsigned i = 0; i < 512; ++i) boxedPen.push(pattern(i));
++                return true;
++            }();
++#endif
++            BoxedPen packet;
++            result = boxedPen.pop(packet);
++            if (result) cpu->memory->memcpy(dest, &packet, sizeof(packet));
++        }
++    } else
++#endif
+     if (EAX>439) {
+         result = -K_ENOSYS;
+         kdebug("no syscall for %d", EAX);

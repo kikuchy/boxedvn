@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $# == 1 ]] || { echo "Usage: $0 /path/to/Boxedwine-26R2-checkout" >&2; exit 64; }
+work=$(cd "$(dirname "$0")" && pwd -P)
+fork=$(cd "$work/../.." && pwd -P)
+engine=$(cd "$1" && pwd -P)
+pinned=531d0ae1e4968150dc808c3f957176c6c78996a6
+[[ "$(git -C "$engine" rev-parse HEAD)" == "$pinned" ]] || { echo "Expected 26R2 source commit $pinned" >&2; exit 65; }
+if [[ -n "$(git -C "$engine" status --porcelain)" ]]; then
+    echo "Use a clean 26R2 checkout; this does not overwrite local changes." >&2
+    exit 65
+fi
+git -C "$engine" apply --check "$work/web-pen.patch"
+for name in include/boxedpen.h tools/boxedwin; do
+    [[ ! -e "$engine/$name" ]] || { echo "Will not overwrite $name" >&2; exit 65; }
+done
+git -C "$engine" apply "$work/web-pen.patch"
+mkdir -p "$engine/tools/boxedwin"
+cp "$fork/include/boxedpen.h" "$engine/include/"
+for f in tablet.h patterns.h wintab.c; do cp "$fork/tools/boxedwin/$f" "$engine/tools/boxedwin/"; done
+cp "$work/fixtures/"* "$engine/tools/boxedwin/"

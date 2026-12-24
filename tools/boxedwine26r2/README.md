@@ -1,0 +1,29 @@
+# Experimental Boxedwine 26R2 Web pen bridge
+
+This is an independent, opt-in single-threaded browser experiment. It does not
+change the native iPad app or replace its Wine runtime.
+
+## Reproduce
+
+1. Prepare a clean upstream Boxedwine checkout at
+   `531d0ae1e4968150dc808c3f957176c6c78996a6` (26R2).
+2. Run `bash tools/boxedwine26r2/apply.sh /path/to/upstream-checkout`.
+3. With Emscripten 5.0.7, build `make jit` in the upstream
+   `project/emscripten` directory. Define `EMCC_CFLAGS=-DBOXEDWINE_WEB_PEN_TEST`
+   only when running the deterministic test below.
+4. Run `bash tools/boxedwine26r2/test.sh /path/to/upstream-checkout /path/to/TinyCore15Wine11.0-web.zip`
+   with the official release Wine filesystem, Python 3.11+, a 32-bit MinGW
+   compiler, Node and Playwright Chromium. `MINGW_CC` and `CHROMIUM_PATH`
+   allow alternate installed executable paths.
+
+The experiment pairs its processor with the repository's WinTab DLL. Set
+`webpen=1` to enable the pen stream. The additional
+`webpen-virtual-hover=1` option supplies a zero-pressure noncontact packet
+before contact if there was no recent physical pen hover. The guest DLL must
+be installed in the chosen Wine prefix or selected with an explicit native
+Wine override and kept alongside the isolated fixture executable.
+
+The tests do not require or distribute PaintTool SAI, Wine modifications,
+licenses, artwork or other user data. They check fixed guest records and
+browser-origin WinTab pressure and release. The pressure bridge has been
+evaluated off-device, not certified on physical iPad Safari.
