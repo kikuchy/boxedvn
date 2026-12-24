@@ -27,6 +27,9 @@
 #include "knativescreenSDL.h"
 #include "../../source/x11/x11.h"
 #include "devinput.h"
+#ifdef BOXEDWINE_IOS
+#include <TargetConditionals.h>
+#endif
 
 #ifdef BOXEDWINE_IOS
 extern "C" void BVNAttachGuestWindowToScene(void);
@@ -42,11 +45,13 @@ extern "C" void BVNGuestSoftwareFrameSubmitted(U64 uploadedBytes, U64 renderMicr
                                                 U64 drawableMicros);
 extern "C" Uint64 SDL_BoxedVNTrackMetalDrawable(SDL_bool active, Uint32* calls)
     __attribute__((weak_import));
+#if !TARGET_OS_SIMULATOR
 using SoftwareDrawablePresented = void (*)(double, double, double);
 extern "C" void SDL_BoxedVNObserveMetalPresentation(double touch, SoftwareDrawablePresented callback)
     __attribute__((weak_import));
 extern "C" double BVNGuestTakeDisplaySampleTouch(void);
 extern "C" void BVNGuestRecordDisplaySample(double touch, double request, double presentation);
+#endif
 extern "C" void BVNGuestStartupNoticeSetProgress(size_t allocationCount);
 extern "C" void BVNGuestCursorDefine(U32 id, const U8* bgraPixels,
                                       int width, int height,
@@ -641,7 +646,7 @@ void KNativeScreenSDL::present(boxedvn::SoftwareDrawTiming timing) {
                 afterBatch = SDL_GetPerformanceCounter();
             }
 #endif
-#ifdef BOXEDWINE_IOS
+#if defined(BOXEDWINE_IOS) && !TARGET_OS_SIMULATOR
             const double touch = matched && SDL_BoxedVNObserveMetalPresentation ?
                 BVNGuestTakeDisplaySampleTouch() : 0.0;
             if (touch) SDL_BoxedVNObserveMetalPresentation(touch, BVNGuestRecordDisplaySample);
@@ -649,7 +654,9 @@ void KNativeScreenSDL::present(boxedvn::SoftwareDrawTiming timing) {
             SDL_RenderPresent(renderer);
 #ifdef BOXEDWINE_IOS
             const U64 end = SDL_GetPerformanceCounter();
+#if !TARGET_OS_SIMULATOR
             if (touch) SDL_BoxedVNObserveMetalPresentation(0.0, nullptr);
+#endif
             const U64 hz = SDL_GetPerformanceFrequency();
             Uint32 drawableCalls = 0;
             const Uint64 drawableTicks = trackDrawable ?
