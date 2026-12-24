@@ -13,6 +13,8 @@ Builds a Release Simulator .app without Apple Developer provisioning.
 --bundle-local-runtime includes the pinned Wine 11 and Noto Sans CJK JP for local use.
   Uses build/wine11-sai-history/ntdll.so if present, or an explicit
   BOXEDVN_WINE11_LOCAL_NTDLL for a locally built Wine 11.0 i386 module.
+  Uses build/wine11-live-monitor/win32u.so if present, or an explicit
+  BOXEDVN_WINE11_LOCAL_WIN32U for the patched Wine 11.0 i386 window manager.
 This build does not generate an IPA.
 HELP
 }

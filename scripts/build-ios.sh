@@ -23,6 +23,8 @@
 #
 # --bundle-local-runtime bundles the pinned Wine 11 and a Japanese font for
 # local use. It is not a redistribution approval.
+# Optional local Wine 11 modules are selected by stage-local-runtime.sh, including
+# BOXEDVN_WINE11_LOCAL_NTDLL and BOXEDVN_WINE11_LOCAL_WIN32U.
 #
 # --preflight builds the WinTab driver if the compiler is available, prepares
 # dependencies, checks the generated Xcode project and configures CMake. It

@@ -28,9 +28,9 @@ publish anything or change the default release inputs. See
    display setting at **Fit** for an uncropped workspace. Turn off BoxedVN's
    **Settings → Display → Orientation lock** to rotate the running session.
    Once the window size settles, the Windows monitor changes resolution without
-   restarting Wine. With the stock Wine window manager settings, a window already
-   maximized may keep its old bounds; restore and maximize it again to use the
-   new work area without closing the canvas. Fixed virtual desktop sizes do not
+   restarting Wine. The patched Wine 11 window manager also resizes an already
+   maximized SAI window. With stock Wine, restore and maximize it again to use
+   the new work area without closing the canvas. Fixed virtual desktop sizes do not
    follow the host window.
 
 If iPadOS grabs the top corner, use **BoxedVN menu → Close Windows app**.

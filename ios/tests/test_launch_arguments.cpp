@@ -796,7 +796,14 @@ BOXEDVN_TEST(live_monitor_argument_is_only_for_matched_software_wine) {
     launch.matchDisplay = true;
     const auto live = [](const BVNLaunchConfiguration& value) {
         const auto args = BVNBuildLaunchArguments(value);
-        return std::count(args.begin(), args.end(), "-live-wine-monitor");
+        const auto monitor = std::find(args.begin(), args.end(), "-live-wine-monitor");
+        const auto reflow = std::find(args.begin(), args.end(), "BOXEDVN_LIVE_MONITOR_REFLOW_ABI_109=1");
+        CHECK_EQ(monitor != args.end(), reflow != args.end());
+        if (reflow != args.end()) {
+            CHECK(reflow != args.begin());
+            CHECK_EQ(*(reflow - 1), "-env");
+        }
+        return monitor != args.end();
     };
     CHECK(live(launch) == 1);
     launch.matchDisplay = false;

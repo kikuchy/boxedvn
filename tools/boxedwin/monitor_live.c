@@ -6,8 +6,8 @@ static FILE *out;
 static BOOL fixed_control;
 static ULONGLONG fixed_verify_at;
 static HWND maximized, normal;
-static RECT original_normal;
-static unsigned stage, size_events, last_size_events, restored_stage;
+static RECT original_normal, maximized_restore_bounds;
+static unsigned stage, size_events, last_size_events, nonmaximized_events;
 static int display_width, display_height;
 static const int expected[][2] = {{960,1372}, {1372,960}, {960,1372}};
 
@@ -32,10 +32,12 @@ static BOOL report_matching_monitor(void)
     DEVMODEW mode = {.dmSize = sizeof(mode)};
     const POINT origin = {0,0};
     RECT spi = {0}, frame, normal_frame;
+    WINDOWPLACEMENT placement = {.length = sizeof(placement)};
     if (!GetMonitorInfoW(MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY), &monitor) ||
         !SystemParametersInfoW(SPI_GETWORKAREA, 0, &spi, 0) ||
         !EnumDisplaySettingsW(NULL, ENUM_CURRENT_SETTINGS, &mode) ||
-        !GetWindowRect(maximized, &frame) || !GetWindowRect(normal, &normal_frame))
+        !GetWindowRect(maximized, &frame) || !GetWindowRect(normal, &normal_frame) ||
+        !GetWindowPlacement(maximized, &placement))
         return FALSE;
     const int metrics_w = GetSystemMetrics(SM_CXSCREEN), metrics_h = GetSystemMetrics(SM_CYSCREEN);
     static unsigned samples;
@@ -46,17 +48,6 @@ static BOOL report_matching_monitor(void)
                 frame.right - frame.left, frame.bottom - frame.top, size_events);
         fflush(out);
     }
-    // Exercise the title-bar Restore then Maximize actions, once after Wine
-    // has really received the new live display and work area.
-    if (stage && metrics_w == w && metrics_h == h && rect_matches(&monitor.rcWork, w, h) &&
-        !near_cover(&frame, w, h) && restored_stage != stage) {
-        restored_stage = stage;
-        fprintf(out, "stage=%u old maximized frame retained; restore and maximize again\n", stage);
-        fflush(out);
-        ShowWindow(maximized, SW_RESTORE);
-        ShowWindow(maximized, SW_MAXIMIZE);
-        return FALSE;
-    }
     // Wine reports external RandR changes to the desktop HWND. Its legacy
     // SPI_GETWORKAREA also caches per process; validate the live rcWork, not
     // the stale cache. Require a fresh genuine WM_SIZE on the maximized app.
@@ -64,6 +55,7 @@ static BOOL report_matching_monitor(void)
         !rect_matches(&monitor.rcMonitor, w, h) ||
         !rect_matches(&monitor.rcWork, w, h) || !near_cover(&frame, w, h) ||
         !EqualRect(&normal_frame, &original_normal) || !IsZoomed(maximized) ||
+        !EqualRect(&placement.rcNormalPosition, &maximized_restore_bounds) || nonmaximized_events ||
         (stage && size_events <= last_size_events))
         return FALSE;
 
@@ -94,7 +86,10 @@ static LRESULT CALLBACK on_message(HWND window, UINT message, WPARAM wp, LPARAM 
         fprintf(out, "WM_DISPLAYCHANGE %dx%d\n", display_width, display_height);
         fflush(out);
     }
-    if (message == WM_SIZE && window == maximized && wp == SIZE_MAXIMIZED) ++size_events;
+    if (message == WM_SIZE && window == maximized) {
+        if (wp == SIZE_MAXIMIZED) ++size_events;
+        else if (stage) ++nonmaximized_events;
+    }
     if (message == WM_TIMER && window == maximized && report_matching_monitor()) {
         if (fixed_control ? GetTickCount64() >= fixed_verify_at
                           : ++stage == sizeof(expected) / sizeof(expected[0])) {
@@ -122,6 +117,9 @@ int main(int argc, char **argv)
     ShowWindow(normal, SW_SHOWNOACTIVATE);
     if (!GetWindowRect(normal, &original_normal)) return 5;
     ShowWindow(maximized, SW_MAXIMIZE);
+    WINDOWPLACEMENT placement = {.length = sizeof(placement)};
+    if (!GetWindowPlacement(maximized, &placement)) return 6;
+    maximized_restore_bounds = placement.rcNormalPosition;
     MSG msg;
     int status;
     while ((status = GetMessageW(&msg, NULL, 0, 0)) > 0) {

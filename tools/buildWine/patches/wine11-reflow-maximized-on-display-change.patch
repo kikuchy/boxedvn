@@ -1,0 +1,89 @@
+diff --git a/dlls/win32u/defwnd.c b/dlls/win32u/defwnd.c
+--- a/dlls/win32u/defwnd.c
++++ b/dlls/win32u/defwnd.c
+@@ -24,11 +24,17 @@
+ #pragma makedep unix
+ #endif
+
++#include <stdlib.h>
++#include <string.h>
++
+ #include "ntgdi_private.h"
+ #include "ntuser_private.h"
+ #include "wine/server.h"
+
+ WINE_DEFAULT_DEBUG_CHANNEL(win);
++
++#define BVN_REFLOW_STRING_IMPL(x) #x
++#define BVN_REFLOW_STRING(x) BVN_REFLOW_STRING_IMPL(x)
+
+
+ #define DRAG_FILE  0x454c4946
+@@ -2990,13 +2996,23 @@
+     return result;
+ }
+
+-static void update_children_window_state( HWND hwnd )
++static void update_children_window_state( HWND hwnd, BOOL resize_maximized )
+ {
+     HWND *children;
+     int i;
+
+     if (!(children = list_window_children( hwnd ))) return;
+-    for (i = 0; children[i]; i++) update_window_state( children[i] );
++    for (i = 0; children[i]; i++)
++    {
++        HWND child = children[i];
++        DWORD style = get_window_long( child, GWL_STYLE );
++
++        if (resize_maximized &&
++            (style & (WS_VISIBLE | WS_MAXIMIZE | WS_MINIMIZE | WS_CHILD)) == (WS_VISIBLE | WS_MAXIMIZE))
++            NtUserPostMessage( child, WM_WINE_UPDATEWINDOWSTATE, 1, 0 );
++        else
++            update_window_state( child );
++    }
+     free( children );
+ }
+
+@@ -3038,6 +3054,7 @@
+
+         RECT new_rect = get_virtual_screen_rect( 0, MDT_DEFAULT ), old_rect = virtual_rect;
+         UINT context, flags = 0;
++        const char *reflow;
+
+         if (EqualRect( &new_rect, &old_rect )) return TRUE;
+         virtual_rect = new_rect;
+@@ -3056,7 +3073,9 @@
+                             flags | SWP_NOZORDER | SWP_NOACTIVATE | SWP_DEFERERASE );
+         NtUserSetThreadDpiAwarenessContext( context );
+
+-        update_children_window_state( hwnd );
++        /* BoxedVN owns the single monitor in matched-display software sessions. */
++        reflow = getenv( "BOXEDVN_LIVE_MONITOR_REFLOW_ABI_" BVN_REFLOW_STRING(WINE_GDI_DRIVER_VERSION) );
++        update_children_window_state( hwnd, reflow && !strcmp( reflow, "1" ) );
+
+         return 0;
+     }
+diff --git a/dlls/win32u/message.c b/dlls/win32u/message.c
+--- a/dlls/win32u/message.c
++++ b/dlls/win32u/message.c
+@@ -2250,6 +2250,19 @@
+         return 0;
+     }
+     case WM_WINE_UPDATEWINDOWSTATE:
++        if (wparam == 1 &&
++            (get_window_long( hwnd, GWL_STYLE ) & (WS_VISIBLE | WS_MAXIMIZE | WS_MINIMIZE | WS_CHILD)) ==
++            (WS_VISIBLE | WS_MAXIMIZE))
++        {
++            /* Recompute on the owning thread. Do not briefly restore the window or change its normal bounds. */
++            UINT context = set_thread_dpi_awareness_context( get_window_dpi_awareness_context( hwnd ));
++            MINMAXINFO info = get_min_max_info( hwnd );
++
++            NtUserSetWindowPos( hwnd, 0, info.ptMaxPosition.x, info.ptMaxPosition.y,
++                                info.ptMaxSize.x, info.ptMaxSize.y,
++                                SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE );
++            set_thread_dpi_awareness_context( context );
++        }
+         update_window_state( hwnd );
+         return 0;
+     case WM_WINE_SETPIXELFORMAT:

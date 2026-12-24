@@ -32,38 +32,44 @@ else
 fi
 
 mkdir -p "$destination/Fonts"
-# Keep a locally prepared SAI compatibility build across ordinary rebuilds.
-# Nothing is downloaded or injected automatically on a fresh checkout.
-module="${BOXEDVN_WINE11_LOCAL_NTDLL:-}"
+# Use optional local Wine modules without changing the pinned download.
+ntdll="${BOXEDVN_WINE11_LOCAL_NTDLL:-}"
+win32u="${BOXEDVN_WINE11_LOCAL_WIN32U:-}"
 local_sai_module="${BOXEDVN_ROOT}/build/wine11-sai-history/ntdll.so"
-if [[ -z "$module" && -f "$local_sai_module" ]]; then
-    module="$local_sai_module"
-fi
+local_monitor_module="${BOXEDVN_ROOT}/build/wine11-live-monitor/win32u.so"
+if [[ -z "$ntdll" && -f "$local_sai_module" ]]; then ntdll="$local_sai_module"; fi
+if [[ -z "$win32u" && -f "$local_monitor_module" ]]; then win32u="$local_monitor_module"; fi
 
 cp "$wine_cache/wine11.zip" "$destination/boxedwine.zip"
-if [[ -n "$module" ]]; then
-    # The downloaded ZIP stays pinned and untouched. A locally built ELF
-    # can replace exactly one member in this local-use build.
-    require_file "$module"
+if [[ -n "$ntdll" || -n "$win32u" ]]; then
     require_command zip
-    python3 - "$module" <<'PYTHON'
+    overlay=$(mktemp -d)
+    trap 'rm -r -- "$overlay"' EXIT
+    archive="$(cd "$destination" && pwd)/boxedwine.zip"
+
+    overlay_wine_module() {
+        local module=$1 name=$2 marker=$3
+        local member="opt/wine/lib/wine/i386-unix/$name"
+        require_file "$module"
+        python3 - "$module" "$marker" <<'PYTHON'
 from pathlib import Path
 import sys
 
 data = Path(sys.argv[1]).read_bytes()
 if (not data.startswith(b"\x7fELF\x01\x01") or data[16:20] != b"\x03\0\x03\0"
-        or b"wine-11.0\0" not in data):
-    sys.exit("The local overlay must be a Wine 11.0 i386 ELF shared object.")
+        or sys.argv[2].encode() + b"\0" not in data):
+    sys.exit(f"The local overlay must be the expected Wine 11.0 i386 ELF module: {sys.argv[1]}")
 PYTHON
-    overlay=$(mktemp -d)
-    trap 'rm -r -- "$overlay"' EXIT
-    member=opt/wine/lib/wine/i386-unix/ntdll.so
-    mkdir -p "$overlay/$(dirname "$member")"
-    cp "$module" "$overlay/$member"
-    archive="$(cd "$destination" && pwd)/boxedwine.zip"
-    (cd "$overlay" && zip -q "$archive" "$member")
-    cmp "$module" <(unzip -p "$archive" "$member")
-    printf '  ok local Wine 11.0 ntdll.so included: %s\n' "$(shasum -a 256 "$module" | awk '{print $1}')"
+        unzip -Z1 "$archive" "$member" >/dev/null
+        mkdir -p "$overlay/$(dirname "$member")"
+        cp "$module" "$overlay/$member"
+        (cd "$overlay" && zip -q "$archive" "$member")
+        cmp "$module" <(unzip -p "$archive" "$member")
+        printf '  ok local Wine 11.0 %s included: %s\n' "$name" "$(shasum -a 256 "$module" | awk '{print $1}')"
+    }
+
+    if [[ -n "$ntdll" ]]; then overlay_wine_module "$ntdll" ntdll.so wine-11.0; fi
+    if [[ -n "$win32u" ]]; then overlay_wine_module "$win32u" win32u.so BOXEDVN_LIVE_MONITOR_REFLOW_ABI_109; fi
 fi
 cp "$cache/$font" "$destination/Fonts/$font"
 cp "$cache/Noto-OFL.txt" "$destination/Fonts/OFL.txt"
@@ -81,7 +87,11 @@ The archive contains Wine and other third-party packages. A per-package
 license and corresponding-source review is required before redistribution.
 Noto font source: $BOXEDVN_NOTO_CJK_BASE
 NOTICE
-if [[ -n "$module" ]]; then
+if [[ -n "$ntdll" ]]; then
     printf '%s\n' "Local replacement: Wine 11.0 i386 ntdll.so (not in original archive)." \
+        >> "$destination/LOCAL-USE.txt"
+fi
+if [[ -n "$win32u" ]]; then
+    printf '%s\n' "Local replacement: Wine 11.0 i386 win32u.so (not in original archive)." \
         >> "$destination/LOCAL-USE.txt"
 fi

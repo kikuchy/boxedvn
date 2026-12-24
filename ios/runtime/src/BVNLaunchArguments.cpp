@@ -489,6 +489,8 @@ std::vector<std::string> BVNBuildLaunchArguments(
     if (launch.matchDisplay && launch.runThroughWine && !launch.useFEX64 &&
         !launch.useDXMT && !launch.enableWineD3DVulkan) {
         argv.push_back("-live-wine-monitor");
+        argv.push_back("-env");
+        argv.push_back("BOXEDVN_LIVE_MONITOR_REFLOW_ABI_109=1");
     }
     if (!launch.workingDirectory.empty()) {
         argv.push_back("-w");

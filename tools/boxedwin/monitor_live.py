@@ -27,7 +27,7 @@ def run_case(host, archive, run, fixed=False):
     with (run / "wine.log").open("w") as log:
         command = [host, "-zip", archive, "-root", run / "root", "-resolution", "960x1372"]
         if not fixed:
-            command.append("-live-wine-monitor")
+            command += ["-live-wine-monitor", "-env", "BOXEDVN_LIVE_MONITOR_REFLOW_ABI_109=1"]
         command += ["-mount_drive", run / "apps", "d", "-env",
                     "WINEDLLOVERRIDES=mscoree,mshtml=", "/bin/wine", r"D:\monitor-live.exe"]
         if fixed:

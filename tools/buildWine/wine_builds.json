@@ -114,6 +114,11 @@
       "reason": "Fix same-directory handle-based file renames in WineHQ bug 59766 (SAI2 undo history)"
     },
     {
+      "when": { "min": "11.0", "max": "11.0" },
+      "apply_patch": "wine11-reflow-maximized-on-display-change.patch",
+      "reason": "Retain maximization and reflow the window for a changed BoxedVN monitor"
+    },
+    {
       "when": { "min": "9.3", "max": "10.8" },
       "cherry_pick": "6fee37c2b6eb486ae60d6af4dd6e45549be0b624",
       "reason": "Backport Wine fix used by previous Boxedwine 9.x and 10.x builds"
