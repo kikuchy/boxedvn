@@ -88,7 +88,7 @@ public:
 	U32 wineMonitorGeneration() const { return liveMonitorGeneration.load(std::memory_order_acquire); }
 	void processExit(U32 pid);
 
-	void draw(bool drawNow = false);
+	bool draw(bool drawNow = false);
 	const XWindowPtr& getRoot();
 	U32 getEventTime();
 	U32 getInputModifiers();

@@ -16,7 +16,12 @@ when the panel displayed them.
 The session log emits `BOXEDVN_X11_SDL` in five-second windows while pixels
 are changing. Compare the input delivery and touch-to-update times, X11
 updates per second, texture upload volume, and host render duration on frames
-with an upload. The CPU percentages measure the whole app and its main
+with an upload. `present_mean_ms` times SDL submission within that render
+duration; the remainder also includes CPU texture staging. `xflush_wall_mean_ms`
+is the guest's elapsed time in a software XFlush that requested a draw,
+including the wait for the UI thread and any render work. These may overlap:
+do not add flush and present time together. The CPU percentages measure the
+whole app and its main
 thread; 100% is one core. A high worker-thread CPU load can justify recording
 a Time Profiler trace while drawing, but does not by itself prove the
 interpreter is the hotspot. Look for time in NormalCPU instruction handlers

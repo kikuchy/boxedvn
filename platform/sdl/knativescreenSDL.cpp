@@ -36,7 +36,7 @@ extern "C" void BVNAttachGuestWindowToScene(void);
 extern "C" bool BVNGuestPresentationContentRect(int* x, int* y, int* w, int* h);
 // The startup notice is UIKit text over SDL's backdrop; see BVNGuestOverlay.mm.
 extern "C" void BVNGuestStartupNoticeSetVisible(bool visible);
-extern "C" void BVNGuestSoftwareFrameSubmitted(U64 uploadedBytes, U64 renderMicros);
+extern "C" void BVNGuestSoftwareFrameSubmitted(U64 uploadedBytes, U64 renderMicros, U64 presentMicros);
 extern "C" void BVNGuestStartupNoticeSetProgress(size_t allocationCount);
 extern "C" void BVNGuestCursorDefine(U32 id, const U8* bgraPixels,
                                       int width, int height,
@@ -613,11 +613,16 @@ void KNativeScreenSDL::present() {
         }
 #endif
         if (renderer) {
+#ifdef BOXEDWINE_IOS
+            const U64 presentStart = SDL_GetPerformanceCounter();
+#endif
             SDL_RenderPresent(renderer);
 #ifdef BOXEDWINE_IOS
+            const U64 end = SDL_GetPerformanceCounter();
+            const U64 hz = SDL_GetPerformanceFrequency();
             BVNGuestSoftwareFrameSubmitted(softwareUploadBytes,
-                (SDL_GetPerformanceCounter() - softwareFrameStart) * 1000000ull /
-                    SDL_GetPerformanceFrequency());
+                (end - softwareFrameStart) * 1000000ull / hz,
+                (end - presentStart) * 1000000ull / hz);
 #endif
         }
     }

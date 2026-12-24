@@ -22,6 +22,11 @@
 #include "xpixmapformats.h"
 #include "knativesystem.h"
 
+#ifdef BOXEDWINE_IOS
+#include <chrono>
+extern "C" void BVNGuestSoftwareFlushTiming(U64 elapsedMicros);
+#endif
+
 Int99Callback int9BCallback[X11_COUNT];
 U32 int9BCallbackSize = X11_COUNT;
 
@@ -1794,7 +1799,20 @@ static void x11_PutImage(CPU* cpu) {
 // int XFlush(Display* display)
 static void x11_Flush(CPU* cpu) {
     XServer* server = XServer::getServer();
+#ifdef BOXEDWINE_IOS
+    // XFlush can synchronously dispatch to the presentation thread. Measure
+    // only calls that actually requested a software presentation.
+    const auto screen = KNativeSystem::getScreen();
+    const bool software = screen && screen->canBltToScreen();
+    using Clock = std::chrono::steady_clock;
+    const auto start = software ? Clock::now() : Clock::time_point{};
+    if (server->draw(true) && software) {
+        BVNGuestSoftwareFlushTiming(std::chrono::duration_cast<std::chrono::microseconds>(
+            Clock::now() - start).count());
+    }
+#else
     server->draw(true);
+#endif
     EAX = Success;
 }
 

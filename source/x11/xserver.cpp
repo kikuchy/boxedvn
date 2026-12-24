@@ -373,20 +373,20 @@ void XServer::initClipboard() {
 	});
 }
 
-void XServer::draw(bool drawNow) {
+bool XServer::draw(bool drawNow) {
 	static U32 lastDraw;
 
 	if (!isDisplayDirty || !root) {
-		return;
+		return false;
 	}
 	{
 		BOXEDWINE_CRITICAL_SECTION;
 		if (!isDisplayDirty) {
-			return;
+			return false;
 		}
 		U32 now = KSystem::getMilliesSinceStart();
 		if (!drawNow && (now - lastDraw < 16)) {
-			return;
+			return false;
 		}
 		lastDraw = now;
 		isDisplayDirty = false;
@@ -408,8 +408,10 @@ void XServer::draw(bool drawNow) {
 				return true;
 			}, true);
 		});
+		return true;
+#else
+		return false;
 #endif
-		return;
 	}
 	screen->getInput()->runOnUiThread([screen, this]() {
 		bool childWasDrawn = false;
@@ -423,7 +425,8 @@ void XServer::draw(bool drawNow) {
 			return true;
 			}, true);		
 		screen->present();
-	});	
+	});
+	return true;
 }
 
 XWindowPtr XServer::getWindow(U32 window) {

@@ -469,10 +469,17 @@ struct SoftwarePerformance {
     double touchSum = 0, touchMax = 0, deliverySum = 0;
     double lastTouchMs = -1, lastTouchTime = 0;
     uint64_t frames = 0, updatedFrames = 0, bytes = 0, renderMicros = 0, samples = 0;
-    uint64_t processCpu = 0, mainCpu = 0;
+    uint64_t processCpu = 0, mainCpu = 0, presentMicros = 0;
 };
 static SoftwarePerformance gSoftwarePerformance;
 static uint64_t gSoftwareUpdateCount = 0;
+// XFlush is timed on guest threads. Keep it separate from main-thread stats.
+static std::atomic<uint64_t> gSoftwareFlushTimes{0};
+static std::atomic<uint64_t> gSoftwareFlushCount{0};
+extern "C" void BVNGuestSoftwareFlushTiming(uint64_t elapsedMicros) {
+    gSoftwareFlushTimes.fetch_add(elapsedMicros, std::memory_order_relaxed);
+    gSoftwareFlushCount.fetch_add(1, std::memory_order_relaxed);
+}
 
 static void BVNMeasureDrawingTouch(UITouch* touch) {
     auto& stats = gSoftwarePerformance;
@@ -498,21 +505,26 @@ static void BVNReportSoftwarePerformance(double now) {
         stats.mainCpu = mainCpu;
         return;
     }
-    if (stats.updatedFrames || stats.samples) {
+    const uint64_t flushMicros = gSoftwareFlushTimes.exchange(0, std::memory_order_relaxed);
+    const uint64_t flushCount = gSoftwareFlushCount.exchange(0, std::memory_order_relaxed);
+    if (stats.updatedFrames || stats.samples || flushCount) {
         const double updated = stats.updatedFrames;
         const double samples = stats.samples;
         const auto msg = [NSString stringWithFormat:
             @"BOXEDVN_X11_SDL fps=%.1f updates/s=%.1f upload_MiB/s=%.2f "
              "render_mean_ms=%.2f cpu_process_pct=%.1f cpu_main_pct=%.1f "
              "touch_samples=%llu touch_delivery_mean_ms=%.2f "
-             "touch_to_update_mean_ms=%.2f touch_to_update_max_ms=%.2f",
+             "touch_to_update_mean_ms=%.2f touch_to_update_max_ms=%.2f "
+             "present_mean_ms=%.2f xflush/s=%.1f xflush_wall_mean_ms=%.2f",
             stats.frames / elapsed, updated / elapsed,
             stats.bytes / (1048576.0 * elapsed),
             updated ? stats.renderMicros / (1000.0 * updated) : 0.0,
             (double)(processCpu - stats.processCpu) / (elapsed * 1e7),
             (double)(mainCpu - stats.mainCpu) / (elapsed * 1e7),
             (unsigned long long)stats.samples, samples ? stats.deliverySum / samples : 0.0,
-            samples ? stats.touchSum / samples : 0.0, stats.touchMax];
+            samples ? stats.touchSum / samples : 0.0, stats.touchMax,
+            updated ? stats.presentMicros / (1000.0 * updated) : 0.0,
+            flushCount / elapsed, flushCount ? flushMicros / (1000.0 * flushCount) : 0.0];
         BVNLogWrite(BVNLogLevelInfo, "graphics", msg.UTF8String);
     }
     stats.windowStart = now;
@@ -520,6 +532,7 @@ static void BVNReportSoftwarePerformance(double now) {
     stats.mainCpu = mainCpu;
     stats.frames = stats.updatedFrames = stats.bytes = stats.renderMicros = stats.samples = 0;
     stats.touchSum = stats.touchMax = stats.deliverySum = 0;
+    stats.presentMicros = 0;
 }
 
 static std::atomic<double> gLivePerformanceFps {0.0};
@@ -3736,7 +3749,9 @@ extern "C" void BVNGuestPerformanceFramePresented(void) {
     }
 }
 
-extern "C" void BVNGuestSoftwareFrameSubmitted(uint64_t uploadedBytes, uint64_t renderMicros) {
+extern "C" void BVNGuestSoftwareFrameSubmitted(uint64_t uploadedBytes,
+                                                 uint64_t renderMicros,
+                                                 uint64_t presentMicros) {
     BVNGuestPerformanceFramePresented();
     auto& stats = gSoftwarePerformance;
     ++stats.frames;
@@ -3745,6 +3760,7 @@ extern "C" void BVNGuestSoftwareFrameSubmitted(uint64_t uploadedBytes, uint64_t 
     ++gSoftwareUpdateCount;
     stats.bytes += uploadedBytes;
     stats.renderMicros += renderMicros;
+    stats.presentMicros += presentMicros;
     if (stats.pendingTouch) {
         const double now = CACurrentMediaTime();
         const double delay = (now - stats.pendingTouch) * 1000;
@@ -3816,6 +3832,8 @@ extern "C" void BVNGuestOverlayRemove(void) {
         return;
     }
     gSoftwarePerformance = {};
+    gSoftwareFlushTimes.store(0, std::memory_order_relaxed);
+    gSoftwareFlushCount.store(0, std::memory_order_relaxed);
     [gOverlay.performanceTimer invalidate];
     gOverlay.performanceTimer = nil;
     [gOverlay prepareForTeardown];
