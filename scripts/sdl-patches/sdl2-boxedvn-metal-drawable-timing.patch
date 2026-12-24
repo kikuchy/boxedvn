@@ -4,7 +4,7 @@
 +#include "SDL_timer.h"
 @@ -32,0 +34 @@
 +#import <QuartzCore/CABase.h>
-@@ -418,0 +421,30 @@
+@@ -418,0 +421,32 @@
 +#if defined(__IPHONEOS__)
 +/* BoxedVN's private diagnostic hook. Both the renderer and the caller use
 + * the current UI thread; track nothing outside a requested frame. */
@@ -12,6 +12,7 @@
 +static _Thread_local Uint32 bvn_drawable_calls;
 +static _Thread_local Uint64 bvn_drawable_ticks;
 +
++#if !TARGET_OS_SIMULATOR
 +typedef void (*BVNDrawablePresented)(double touch, double request, double presented);
 +static _Thread_local double bvn_present_touch;
 +static _Thread_local BVNDrawablePresented bvn_present_callback;
@@ -21,6 +22,7 @@
 +    bvn_present_touch = touch;
 +    bvn_present_callback = callback;
 +}
++#endif
 +
 +Uint64 SDL_BoxedVNTrackMetalDrawable(SDL_bool active, Uint32 *calls)
 +{
@@ -35,19 +37,19 @@
 +}
 +#endif
 +
-@@ -434,0 +467,3 @@
+@@ -434,0 +469,3 @@
 +#if defined(__IPHONEOS__)
 +                const Uint64 bvn_start = bvn_track_drawable ? SDL_GetPerformanceCounter() : 0;
 +#endif
-@@ -435,0 +471,6 @@
+@@ -435,0 +473,6 @@
 +#if defined(__IPHONEOS__)
 +                if (bvn_track_drawable) {
 +                    bvn_drawable_ticks += SDL_GetPerformanceCounter() - bvn_start;
 +                    ++bvn_drawable_calls;
 +                }
 +#endif
-@@ -1477,0 +1519,11 @@
-+#if defined(__IPHONEOS__)
+@@ -1477,0 +1521,11 @@
++#if defined(__IPHONEOS__) && !TARGET_OS_SIMULATOR
 +        if (bvn_present_callback) {
 +            const BVNDrawablePresented callback = bvn_present_callback;
 +            const double touch = bvn_present_touch;

@@ -35,7 +35,9 @@ Zero calls means there is no drawable timing to interpret.
 matched frames per second. It estimates oldest pending touch to drawable
 presentation and logs request-to-presentation separately. It does not prove
 which specific pixel the touch caused, nor measure panel scanout or photons.
-Zero/invalid presentation timestamps are counted as skipped.
+Zero/invalid presentation timestamps are counted as skipped. The iOS
+Simulator SDK does not expose this callback; the display samples are
+therefore only available on physical devices.
 Neither phase
 nor a completed SDL call measures when the panel showed the frame. Zero paired
 frames means no matched samples; do not interpret the placeholder means as
