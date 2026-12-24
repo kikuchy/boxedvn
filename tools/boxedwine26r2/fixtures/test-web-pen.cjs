@@ -4,9 +4,10 @@ if(!['127.0.0.1','localhost','[::1]'].includes(u.hostname)||u.search||u.hash)thr
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,headless:true,args:['--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  try {
-  for(const fixture of [true,false]){
+  for(const mode of ['fixture','pointer','virtual']){
+   const fixture=mode==='fixture', virtual=mode==='virtual';
    const page=await browser.newPage({viewport:{width:1120,height:900}});
-   const key=fixture?'BWPEN':'BWPOINTER', app=fixture?'webpen-fixture.zip':'webpen-pointer.zip';
+   const key=fixture?'BWPEN':'BWPOINTER', app='webpen-'+mode+'.zip';
    const ready=page.waitForEvent('console',{predicate:m=>m.text().startsWith(key+' READY')||m.text().startsWith(key+' FAIL'),timeout:150000});
    const done=page.waitForEvent('console',{predicate:m=>m.text().startsWith(key+' PASS')||m.text().startsWith(key+' FAIL'),timeout:190000});
    ready.catch(()=>{});done.catch(()=>{});
@@ -14,7 +15,7 @@ if(!['127.0.0.1','localhost','[::1]'].includes(u.hostname)||u.search||u.hash)thr
    await page.addInitScript(()=>window.addEventListener('pointerdown',e=>{
      if(e.pointerType==='pen')window.__lastPen={id:e.pointerId,target:e.target};
    },true));
-   await page.goto(u.href+'?root=TinyCore15Wine11.0-web.zip&app='+app+'&p=PROBE.EXE&auto=true&env=%22WINEDLLOVERRIDES:wintab32=n%22&wine-override=nomono&rootBase=../data/&appBase=../data/&sound=false&storage=memory&resolution=640x480&'+(fixture?'webpen-fixture=1':'webpen=1'),{waitUntil:'domcontentloaded'});
+   await page.goto(u.href+'?root=TinyCore15Wine11.0-web.zip&app='+app+'&p=PROBE.EXE&auto=true&env=%22WINEDLLOVERRIDES:wintab32=n%22&wine-override=nomono&rootBase=../data/&appBase=../data/&sound=false&storage=memory&resolution=640x480&'+(fixture?'webpen-fixture=1':'webpen=1'+(virtual?'&webpen-virtual-hover=1':'')),{waitUntil:'domcontentloaded'});
    const start=await ready;
    if(!start.text().startsWith(key+' READY'))throw Error(start.text());
    if(!fixture){
@@ -25,6 +26,7 @@ if(!['127.0.0.1','localhost','[::1]'].includes(u.hostname)||u.search||u.hash)thr
     for(let i=0;i<100;i++){
      const x=Math.floor(rect.x+rect.width/2-28),y=Math.floor(rect.y+rect.height/2-20)+(i%10)*3;
      await send('mousePressed',x,y,.25);
+     if(virtual)await page.waitForTimeout(40);
      await send('mouseMoved',x+12,y,.5);
      await send('mouseMoved',x+24,y,.75);
      if(i%10===9)await page.evaluate(()=>{
@@ -37,7 +39,7 @@ if(!['127.0.0.1','localhost','[::1]'].includes(u.hostname)||u.search||u.hash)thr
     }
    }
    const verdict=(await done).text();
-   if(!verdict.includes(fixture?'BWPEN PASS 512':'BWPOINTER PASS 400 samples, 100 strokes'))throw Error(verdict);
+   if(!verdict.includes(fixture?'BWPEN PASS 512':virtual?'BWPOINTER PASS 500 samples, 100 virtual-precontact strokes':'BWPOINTER PASS 400 samples, 100 strokes'))throw Error(verdict);
    await page.close();
   }
  }finally{await browser.close();}

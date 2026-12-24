@@ -29,7 +29,7 @@ from pathlib import Path
 from zipfile import ZipFile,ZIP_DEFLATED
 import sys
 root=Path(sys.argv[1])
-for label,exe in [("fixture","probe"),("pointer","web-probe")]:
+for label,exe in [("fixture","probe"),("pointer","web-probe"),("virtual","web-virtual-probe")]:
     with ZipFile(root/"data"/f"webpen-{label}.zip","w",ZIP_DEFLATED) as z:
         z.write(root/"guest"/f"{exe}.exe","PROBE.EXE")
         z.write(root/"guest"/"wintab32.dll","wintab32.dll")

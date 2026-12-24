@@ -1,5 +1,5 @@
 diff --git a/platform/sdl/knativeinputSDL.cpp b/platform/sdl/knativeinputSDL.cpp
-index 95e9baa..c9f0055 100644
+index 95e9baa..f1e3fec 100644
 --- a/platform/sdl/knativeinputSDL.cpp
 +++ b/platform/sdl/knativeinputSDL.cpp
 @@ -44,6 +44,9 @@
@@ -46,7 +46,7 @@ index 95e9baa..c9f0055 100644
  extern "C" EMSCRIPTEN_KEEPALIVE void boxedwineEmscriptenKey(U32 sdlScanCode, U32 key, U32 down) {
      KNativeScreenPtr screen = KNativeSystem::getScreen();
      KNativeInputPtr input = screen ? screen->getInput() : nullptr;
-@@ -265,7 +295,109 @@ static void boxedwineInstallEmscriptenInputHandlers() {
+@@ -265,7 +295,144 @@ static void boxedwineInstallEmscriptenInputHandlers() {
      }, true);
  #endif
  
@@ -70,6 +70,17 @@ index 95e9baa..c9f0055 100644
 +                Math.round(altitude * 1800 / Math.PI),
 +                Math.min(3599, Math.round((azimuth % (2 * Math.PI)) * 1800 / Math.PI)));
 +        }
++        var queuedPen = null;
++        function startQueuedPen(pending) {
++            if (!pending || queuedPen !== pending) {
++                return;
++            }
++            queuedPen = null;
++            sendPen(pending.point, pending.event, 0);
++            for (var move of pending.moves) {
++                sendPen(move.point, move.event, 1);
++            }
++        }
 +        function releasePen(event) {
 +            if (penId === null || (event && event.pointerId !== penId)) {
 +                return;
@@ -79,7 +90,13 @@ index 95e9baa..c9f0055 100644
 +                event.stopImmediatePropagation();
 +            }
 +            var point = event && event.type === 'pointerup' ? canvasPoint(event, true) : lastPenPoint;
-+            sendPen(point || lastPenPoint, event, 2);
++            if (queuedPen && (!event || event.type !== 'pointerup')) {
++                // This contact has not started; discard it on cancellation.
++                queuedPen = null;
++            } else {
++                startQueuedPen(queuedPen);
++                sendPen(point || lastPenPoint, event, 2);
++            }
 +            penId = null;
 +            lastPenPoint = null;
 +        }
@@ -105,8 +122,14 @@ index 95e9baa..c9f0055 100644
 +            // before the regular pointer down, not an extra ink sample.
 +            if (virtualPenHover && event.timeStamp - penHoverTime > 90) {
 +                sendPen(point, event, 3);
++                var pending = {point: point, event: event, moves: []};
++                queuedPen = pending;
++                // Let the guest consume the noncontact packet before down.
++                // A stale callback cannot flush a newer contact.
++                requestAnimationFrame(function() { startQueuedPen(pending); });
++            } else {
++                sendPen(point, event, 0);
 +            }
-+            sendPen(point, event, 0);
 +        }, true);
 +        window.addEventListener('pointermove', function(event) {
 +            if (event.pointerType !== 'pen') {
@@ -131,7 +154,19 @@ index 95e9baa..c9f0055 100644
 +            var point = canvasPoint(event, true);
 +            if (point && !point.relative) {
 +                lastPenPoint = point;
-+                sendPen(point, event, 1);
++                if (queuedPen) {
++                    // Retain early movement while the frame is pending.
++                    // Bound the queue even when rendering is throttled.
++                    var moves = queuedPen.moves;
++                    var move = {point: point, event: event};
++                    if (moves.length >= 32) {
++                        moves[31] = move;
++                    } else {
++                        moves.push(move);
++                    }
++                } else {
++                    sendPen(point, event, 1);
++                }
 +            }
 +        }, true);
 +        window.addEventListener('pointerup', releasePen, true);

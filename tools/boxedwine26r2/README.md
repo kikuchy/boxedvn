@@ -19,11 +19,14 @@ change the native iPad app or replace its Wine runtime.
 The experiment pairs its processor with the repository's WinTab DLL. Set
 `webpen=1` to enable the pen stream. The additional
 `webpen-virtual-hover=1` option supplies a zero-pressure noncontact packet
-before contact if there was no recent physical pen hover. The guest DLL must
-be installed in the chosen Wine prefix or selected with an explicit native
+one browser animation frame before contact if there was no recent physical
+pen hover. This lets the guest consume the noncontact sample separately. Early
+movement is buffered; an unstarted contact is dropped on cancellation. The
+guest DLL must be installed in the chosen Wine prefix or selected with an explicit native
 Wine override and kept alongside the isolated fixture executable.
 
 The tests do not require or distribute PaintTool SAI, Wine modifications,
 licenses, artwork or other user data. They check fixed guest records and
-browser-origin WinTab pressure and release. The pressure bridge has been
-evaluated off-device, not certified on physical iPad Safari.
+browser-origin WinTab pressure and release, including the virtual-hover path.
+The pressure bridge has been evaluated off-device, not certified on physical
+iPad Safari.
