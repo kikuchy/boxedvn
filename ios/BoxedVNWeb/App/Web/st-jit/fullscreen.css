@@ -1,0 +1,17 @@
+html,body,#app,#dropzone,.emscripten_border { margin:0!important; padding:0!important; border:0!important; overflow:hidden!important; background:#111; }
+html,body { position:fixed; inset:0; width:100%; height:100%; overscroll-behavior:none; }
+#app,#dropzone,.emscripten_border { position:absolute; inset:0; width:100%; height:100%; }
+#controls,#console,hr { display:none!important; }
+#loading { position:absolute; z-index:2; top:50%; left:50%; transform:translate(-50%,-50%); color:white; }
+#canvas,#boxedwine-webgl-canvas-0 { position:absolute; left:0; top:0; right:auto; bottom:auto; margin:0!important; padding:0!important; width:var(--bvn-surface-width,100%)!important; height:var(--bvn-surface-height,100%)!important; max-width:none!important; max-height:none!important; object-fit:fill; touch-action:none; }
+
+div.emscripten_border > canvas.emscripten { right:auto!important; bottom:auto!important; }
+
+/* The browser build normally letterboxes this wrapper around the canvas. */
+#dropzone .emscripten_border {
+    position:absolute!important;
+    inset:0!important;
+    width:100%!important;
+    height:100%!important;
+    aspect-ratio:auto!important;
+}

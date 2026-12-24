@@ -1,0 +1,24 @@
+# BoxedVN Web for iPad — 26R2 試作
+
+既存のネイティブ版BoxedVNとは別アプリです。iPad内のWKWebViewでBoxedWine 26R2 ST Wasm JIT版とWineを実行します。Mac側でサーバーを起動する必要はありません。
+
+## Xcodeから試す
+
+1. `BoxedVNWeb.xcodeproj` を開く。
+2. `BoxedVNWeb` ターゲットの **Signing & Capabilities** で自分のTeamを選び、実行先をiPadにしてRun。Bundle IDは `net.kikuchy.boxedvn.webpilot`。通常版BoxedVNとは別IDです。
+3. 起動するとSAIが開きます。試用版では、SAI自身のライセンス案内で「OK」を押してください。試用版の制限は解除していません。
+4. 右下の **D:** で「ファイルからフォルダを選ぶ」→「このiPad内」または「iCloud Drive」から**空の試験用フォルダ**を選択。SAIを再起動して選んだフォルダを `D:\` に割り当てます。フォルダを切り替える前に現在の作業を保存してください。
+
+D:の読み書きはiPadOSのファイル選択権限に基づきます。Windows側はBoxedWineの仮想ドライブを使い、変更は選択先へ反映します。iCloud Drive内なら、その後の同期はiPadOSが担当します。右下のD:メニューから書き込みの反映を確認できます。OS側のアップロード完了を示すものではありません。
+
+試作の目安は、選んだフォルダの配下に合計500項目・256 MB以内、1ファイル192 MB以内です。ファイルの読み書きや削除が反映されるので、既存の作品フォルダは試験に使わないでください。SAIのライセンスファイルや既存の作品はこのプロジェクトでは配布していません。試用版SAI自体の保存は制限されるため、Windowsの機能試験と区別します。
+
+## 別のMacでランタイムを配置する
+
+ランタイムとSAIのバイナリはGitに含めません。既存の私用パイロットを使えるMacでは、Xcodeの実行前に一度 `Scripts/stage-pilot.sh <st-jit・data・touch.jsが入ったパイロットディレクトリ>` を実行してください。準備には32ビットMinGWとPython 3が必要です。パイロットの素材名はスクリプトの冒頭、Wasm版の再ビルド方法はリポジトリの `tools/boxedwine26r2/README.md` を参照してください。Xcodeプロジェクト本体は生成済みです。設定を変えた場合だけ `xcodegen generate` で再生成できます。
+
+## テスト
+
+- `node Tests/filename.test.cjs`: BoxedWineの内部エスケープと実ファイル名の往復。
+- Xcodeの `ViewportUITests`: iPadシミュレーターでPortrait→Landscape→PortraitのSAIウィンドウ実寸をチェック。
+- iPadシミュレーターで `--drive-self-test` 起動: 試験用フォルダに対するWindowsのUnicodeファイル読み取り、一時ファイルの上書きリネーム、再オープン。個人のフォルダには触れません。
