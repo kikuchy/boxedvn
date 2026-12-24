@@ -30,3 +30,16 @@ licenses, artwork or other user data. They check fixed guest records and
 browser-origin WinTab pressure and release, including the virtual-hover path.
 The pressure bridge has been evaluated off-device, not certified on physical
 iPad Safari.
+
+## Optional touch input for a private browser pilot
+
+On a single-thread player, load `pilot-touch.js` before the asynchronous
+`boxedwine.js` script and give both guest canvases `touch-action: none`. The
+script sends each finger gesture through the existing mouse bridge once and
+leaves stylus events to the core WinTab path. It does not change native input.
+Use `?inkTiming=1` on the player to show local input age, synchronous dispatch
+and animation-frame intervals. It does not collect coordinates or send
+telemetry and does not measure when the ink becomes visible on the display.
+
+Run `node tools/boxedwine26r2/pilot-touch.test.cjs` for the standalone routing
+and diagnostics regression test.
