@@ -1794,10 +1794,10 @@ void KThread::setPtraceStop(U32 signal) {
         BOXEDWINE_CRITICAL_SECTION_WITH_CONDITION(this->ptraceCond);
         this->ptraceStopSignal = signal;
         this->ptraceStopPending = true;
-        this->ptraceStopped = true;
         if (this->cpu) {
             this->cpu->yield = true;
         }
+        this->ptraceStopped.store(true, std::memory_order_release);
     }
 #ifndef BOXEDWINE_MULTI_THREADED
     unscheduleThread(this);
@@ -1809,10 +1809,10 @@ void KThread::resumeFromPtraceStop() {
     {
         BOXEDWINE_CRITICAL_SECTION_WITH_CONDITION(this->ptraceCond);
         this->ptraceStopPending = false;
-        this->ptraceStopped = false;
         if (this->cpu) {
             this->cpu->yield = false;
         }
+        this->ptraceStopped.store(false, std::memory_order_release);
         BOXEDWINE_CONDITION_SIGNAL_ALL(this->ptraceCond);
     }
 #ifndef BOXEDWINE_MULTI_THREADED
@@ -1824,8 +1824,13 @@ void KThread::resumeFromPtraceStop() {
 
 void KThread::waitForPtraceResume() {
 #ifdef BOXEDWINE_MULTI_THREADED
+    // Called between CPU dispatch blocks. Ordinary execution has nothing to
+    // wait for; a published stop still enters the same locked condition loop.
+    if (!this->ptraceStopped.load(std::memory_order_acquire)) {
+        return;
+    }
     BOXEDWINE_CRITICAL_SECTION_WITH_CONDITION(this->ptraceCond);
-    while (this->ptraceStopped && !this->terminating) {
+    while (this->ptraceStopped.load(std::memory_order_relaxed) && !this->terminating) {
         BOXEDWINE_CONDITION_WAIT(this->ptraceCond);
     }
 #endif

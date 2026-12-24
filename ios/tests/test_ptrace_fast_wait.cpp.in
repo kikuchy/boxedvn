@@ -1,0 +1,66 @@
+// Benign scheduler regression: unpaused dispatch must not lock, while a
+// published debugger stop must still sleep and resume through the condition.
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
+#include <mutex>
+#include <thread>
+using namespace std::chrono_literals;
+#define BOXEDWINE_MULTI_THREADED
+struct TestCondition {
+    std::mutex mutex;
+    std::condition_variable condition;
+    std::atomic<unsigned> lockCount{0}, waitCount{0};
+    std::mutex& countLock() { ++lockCount; return mutex; }
+};
+#define BOXEDWINE_CRITICAL_SECTION_WITH_CONDITION(c) std::unique_lock<std::mutex> lock((c).countLock())
+#define BOXEDWINE_CONDITION_WAIT(c) do { ++(c).waitCount; (c).condition.wait(lock); } while (0)
+#define BOXEDWINE_CONDITION_SIGNAL_ALL(c) (c).condition.notify_all()
+using U32 = unsigned;
+struct CPU { bool yield=false; };
+struct KSystem { static void wakeThreadsWaitingOnProcessStateChanged() {} };
+struct KThread {
+    CPU* cpu=nullptr;
+    bool terminating=false, ptraceStopPending=false;
+    U32 ptraceStopSignal=0;
+    std::atomic<bool> ptraceStopped{false};
+    TestCondition ptraceCond;
+    void setPtraceStop(U32 signal);
+    void waitForPtraceResume();
+    void resumeFromPtraceStop();
+};
+@BOXEDVN_PTRACE_WAIT_BODY@
+static void check(bool ok,const char* message) {
+    if (!ok) { std::fprintf(stderr,"%s\n",message); std::exit(1); }
+}
+static void waitForCount(KThread& t,unsigned n) {
+    const auto limit=std::chrono::steady_clock::now()+2s;
+    while (t.ptraceCond.waitCount<n && std::chrono::steady_clock::now()<limit) std::this_thread::yield();
+    check(t.ptraceCond.waitCount>=n,"expected wait was not entered");
+}
+int main() {
+    KThread t;
+    CPU cpu;
+    t.cpu=&cpu;
+    for (int i=0;i<10000;++i) t.waitForPtraceResume();
+    check(t.ptraceCond.lockCount==0,"unpaused dispatch acquired a lock");
+    for (int i=0;i<16;++i) {
+        t.setPtraceStop(5);
+        check(t.ptraceStopped && cpu.yield,"debugger stop must publish the paused state");
+        const auto before=t.ptraceCond.waitCount.load();
+        std::atomic<bool> completed{false};
+        std::thread worker([&]{t.waitForPtraceResume(); completed=true;});
+        waitForCount(t,before+1);
+        {
+            std::lock_guard<std::mutex> lock(t.ptraceCond.mutex);
+            t.ptraceCond.condition.notify_all();
+        }
+        waitForCount(t,before+2);
+        check(!completed,"spurious wake let a stopped guest advance");
+        t.resumeFromPtraceStop();
+        worker.join();
+        check(completed && !cpu.yield && !t.ptraceStopped,"resume did not wake the guest");
+    }
+}
