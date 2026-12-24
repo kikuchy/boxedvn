@@ -37,7 +37,8 @@ extern "C" bool BVNGuestPresentationContentRect(int* x, int* y, int* w, int* h);
 // The startup notice is UIKit text over SDL's backdrop; see BVNGuestOverlay.mm.
 extern "C" void BVNGuestStartupNoticeSetVisible(bool visible);
 extern "C" void BVNGuestSoftwareFrameSubmitted(U64 uploadedBytes, U64 renderMicros,
-                                                U64 presentMicros, bool fromFlush, U64 queueMicros);
+                                                U64 presentMicros, bool fromFlush, U64 queueMicros,
+                                                U64 batchFlushMicros);
 extern "C" void BVNGuestStartupNoticeSetProgress(size_t allocationCount);
 extern "C" void BVNGuestCursorDefine(U32 id, const U8* bgraPixels,
                                       int width, int height,
@@ -619,6 +620,15 @@ void KNativeScreenSDL::present(boxedvn::SoftwareDrawTiming timing) {
         if (renderer) {
 #ifdef BOXEDWINE_IOS
             const U64 presentStart = SDL_GetPerformanceCounter();
+            // SDL2's RenderPresent flushes this same batch before calling
+            // the renderer's Present callback. On changed XFlush frames,
+            // make that flush explicit to time it, without getting another
+            // drawable or scheduling another presentation.
+            U64 afterBatch = presentStart;
+            if (timing.fromFlush && softwareUploadBytes) {
+                SDL_RenderFlush(renderer);
+                afterBatch = SDL_GetPerformanceCounter();
+            }
 #endif
             SDL_RenderPresent(renderer);
 #ifdef BOXEDWINE_IOS
@@ -627,7 +637,8 @@ void KNativeScreenSDL::present(boxedvn::SoftwareDrawTiming timing) {
             BVNGuestSoftwareFrameSubmitted(softwareUploadBytes,
                 (end - softwareFrameStart) * 1000000ull / hz,
                 (end - presentStart) * 1000000ull / hz,
-                timing.fromFlush, timing.queueMicros);
+                timing.fromFlush, timing.queueMicros,
+                (afterBatch - presentStart) * 1000000ull / hz);
 #endif
         }
     }

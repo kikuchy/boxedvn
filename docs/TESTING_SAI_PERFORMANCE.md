@@ -23,9 +23,12 @@ including the wait for the UI thread and any render work. These may overlap:
 do not add flush and present time together. The `paired_*` means all use
 the same `paired_flush_frames` cohort, counting only XFlush-driven submissions
 with a texture upload. The phases are time from dispatch to the UI callback,
-time spent there before SDL_RenderPresent, and time inside SDL_RenderPresent.
-When the logged SDL renderer is Metal, the last phase can include drawable
-acquisition and command encoding, not just scheduling a display. Neither it
+time spent there before the SDL batch flush, and the combined batch flush and
+present duration. On paired frames, `paired_batch_flush_mean_ms` and
+`paired_submit_mean_ms` split that last duration using SDL's existing batch
+flush and present operations. A Metal batch flush may include both drawable
+acquisition and command encoding; it does not isolate those from each other.
+Neither phase
 nor a completed SDL call measures when the panel showed the frame. Zero paired
 frames means no matched samples; do not interpret the placeholder means as
 measured zero. The CPU percentages measure the whole app and its main

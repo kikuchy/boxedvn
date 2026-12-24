@@ -16,14 +16,17 @@ struct SoftwareFlushPhases {
     std::uint64_t queueMicros = 0;
     std::uint64_t beforePresentMicros = 0;
     std::uint64_t presentMicros = 0;
+    std::uint64_t batchFlushMicros = 0;
 
     void record(SoftwareDrawTiming timing, std::uint64_t uploadBytes,
-                std::uint64_t render, std::uint64_t present) {
-        if (!timing.fromFlush || !uploadBytes || present > render) return;
+                std::uint64_t render, std::uint64_t present,
+                std::uint64_t batchFlush) {
+        if (!timing.fromFlush || !uploadBytes || present > render || batchFlush > present) return;
         ++count;
         queueMicros += timing.queueMicros;
         beforePresentMicros += render - present;
         presentMicros += present;
+        batchFlushMicros += batchFlush;
     }
 };
 
