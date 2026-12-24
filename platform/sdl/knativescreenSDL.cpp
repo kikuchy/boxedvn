@@ -22,6 +22,7 @@
 
 #include <SDL.h>
 #include "sdlcallback.h"
+#include "softwaretextureupload.h"
 #include "knativeinputSDL.h"
 #include "knativescreenSDL.h"
 #include "../../source/x11/x11.h"
@@ -35,6 +36,7 @@ extern "C" void BVNAttachGuestWindowToScene(void);
 extern "C" bool BVNGuestPresentationContentRect(int* x, int* y, int* w, int* h);
 // The startup notice is UIKit text over SDL's backdrop; see BVNGuestOverlay.mm.
 extern "C" void BVNGuestStartupNoticeSetVisible(bool visible);
+extern "C" void BVNGuestSoftwareFrameSubmitted(U64 uploadedBytes, U64 renderMicros);
 extern "C" void BVNGuestStartupNoticeSetProgress(size_t allocationCount);
 extern "C" void BVNGuestCursorDefine(U32 id, const U8* bgraPixels,
                                       int width, int height,
@@ -405,6 +407,10 @@ void KNativeScreenSDL::showWindow(bool show) {
 }
 
 void KNativeScreenSDL::clear() {
+#ifdef BOXEDWINE_IOS
+    softwareFrameStart = SDL_GetPerformanceCounter();
+    softwareUploadBytes = 0;
+#endif
 #ifdef BOXEDWINE_RECORDER
     if (Recorder::instance) {
         BOXEDWINE_MUTEX_LOCK(drawingMutex);
@@ -436,8 +442,8 @@ void KNativeScreenSDL::clear() {
     }
 }
 
-void KNativeScreenSDL::putBitsOnWnd(U32 id, U8* bits, U32 bitsPerPixel, U32 srcPitch, S32 dstX, S32 dstY, U32 width, U32 height, U32* palette, bool isDirty) {
-    if (!bitsPerPixel || !srcPitch) {
+void KNativeScreenSDL::putBitsOnWnd(U32 id, U8* bits, U32 bitsPerPixel, U32 srcPitch, S32 dstX, S32 dstY, U32 width, U32 height, U32* palette, bool isDirty, const NativeDirtyRect* damage) {
+    if (!bits || !width || !height || !bitsPerPixel || !srcPitch) {
         return;
     }
 #ifdef BOXEDWINE_IOS
@@ -468,17 +474,19 @@ void KNativeScreenSDL::putBitsOnWnd(U32 id, U8* bits, U32 bitsPerPixel, U32 srcP
     if (wnd->sdlTexture && (wnd->sdlTextureHeight != height || wnd->sdlTextureWidth != width)) {
         SDL_DestroyTexture(wnd->sdlTexture);
         wnd->sdlTexture = nullptr;
-        isDirty = true;
-    }
-    if (isDirty) {
-        lastUpdateTime = KSystem::getMilliesSinceStart();
+        wnd->textureReady = false;
     }
     if (!wnd->sdlTexture) {
+        wnd->textureReady = false;
         if (KSystem::videoOption != VIDEO_NO_WINDOW && renderer) {
             wnd->sdlTexture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, width, height);
         }
         wnd->sdlTextureHeight = height;
         wnd->sdlTextureWidth = width;
+    }
+    isDirty |= !wnd->textureReady && wnd->sdlTexture;
+    if (isDirty) {
+        lastUpdateTime = KSystem::getMilliesSinceStart();
     }
     if (isDirty && bitsPerPixel == 8) {
         wnd->ensureSize(dstPitch * height);
@@ -552,10 +560,27 @@ void KNativeScreenSDL::putBitsOnWnd(U32 id, U8* bits, U32 bitsPerPixel, U32 srcP
     }    
 #endif     
 
-    if (KSystem::videoOption != VIDEO_NO_WINDOW && renderer) {
+    if (KSystem::videoOption != VIDEO_NO_WINDOW && renderer && wnd->sdlTexture) {
         if (isDirty) {
-            SDL_UpdateTexture(wnd->sdlTexture, nullptr, bits, dstPitch);
+            const U32 pitch = bitsPerPixel == 32 ? srcPitch : dstPitch;
+            const NativeDirtyRect* changed = nullptr;
+#ifdef BOXEDWINE_IOS
+            // A newly allocated texture, failed upload, or indexed/converted
+            // buffer uses the full-image path instead of reusing cached pixels.
+            if (bitsPerPixel == 32 && wnd->textureReady) changed = damage;
+#else
+            (void)damage;
+#endif
+            const auto upload = boxedvn::softwareTextureUpload(width, height, pitch, changed);
+            const auto& rect = upload.rect;
+            const SDL_Rect region{rect.x, rect.y, rect.w, rect.h};
+            wnd->textureReady = SDL_UpdateTexture(wnd->sdlTexture, &region,
+                bits + upload.offset, pitch) == 0;
+#ifdef BOXEDWINE_IOS
+            if (wnd->textureReady) softwareUploadBytes += upload.bytes;
+#endif
         }
+        if (!wnd->textureReady) return;
 
         SDL_Rect dstrect;
         dstrect.x = dstX * (int)input->scaleX / 100 + input->scaleXOffset;
@@ -587,7 +612,14 @@ void KNativeScreenSDL::present() {
             drawIOSGuestLoading();
         }
 #endif
-        SDL_RenderPresent(renderer);
+        if (renderer) {
+            SDL_RenderPresent(renderer);
+#ifdef BOXEDWINE_IOS
+            BVNGuestSoftwareFrameSubmitted(softwareUploadBytes,
+                (SDL_GetPerformanceCounter() - softwareFrameStart) * 1000000ull /
+                    SDL_GetPerformanceFrequency());
+#endif
+        }
     }
     presented = true;
 #ifdef BOXEDWINE_RECORDER

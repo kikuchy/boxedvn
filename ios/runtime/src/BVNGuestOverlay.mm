@@ -39,6 +39,7 @@
 
 #import "BVNGuestOverlay.h"
 
+#include <time.h>
 #include "BVNRuntime.h"
 #include "boxedpen.h"
 #include "BVNCanvasPan.h"
@@ -387,6 +388,7 @@ static NSString* const kBVNPerformanceBatteryKey =
 @property (nonatomic, strong) NSTimer* pointerMotionTimer;
 @property (nonatomic) CFTimeInterval lastPointerMotionTime;
 @property (nonatomic, assign) uint64_t performanceLastFrameCount;
+@property (nonatomic, assign) uint64_t performanceLastSoftwareUpdateCount;
 @property (nonatomic, assign) NSTimeInterval performanceLastSampleTime;
 @property (nonatomic, assign) CGPoint performanceFraction;
 @property (nonatomic, strong) UIView* performanceSettingsPanel;
@@ -460,6 +462,66 @@ static NSString* const kBVNPerformanceBatteryKey =
 @end
 
 static BVNGuestOverlayView* gOverlay = nil;
+// Main thread only. SDL_RenderPresent is submission, not a display timestamp.
+struct SoftwarePerformance {
+    double windowStart = 0;
+    double pendingTouch = 0, pendingInjection = 0;
+    double touchSum = 0, touchMax = 0, deliverySum = 0;
+    double lastTouchMs = -1, lastTouchTime = 0;
+    uint64_t frames = 0, updatedFrames = 0, bytes = 0, renderMicros = 0, samples = 0;
+    uint64_t processCpu = 0, mainCpu = 0;
+};
+static SoftwarePerformance gSoftwarePerformance;
+static uint64_t gSoftwareUpdateCount = 0;
+
+static void BVNMeasureDrawingTouch(UITouch* touch) {
+    auto& stats = gSoftwarePerformance;
+    const double now = CACurrentMediaTime();
+    // Oldest pending sample estimates the wait across a batch of input.
+    if (stats.pendingTouch == 0 || now - stats.pendingTouch > 2.0) {
+        if (touch.timestamp > 0 && touch.timestamp <= now && now - touch.timestamp < 2.0) {
+            stats.pendingTouch = touch.timestamp;
+            stats.pendingInjection = now;
+        }
+    }
+}
+
+static void BVNReportSoftwarePerformance(double now) {
+    auto& stats = gSoftwarePerformance;
+    const double elapsed = now - stats.windowStart;
+    if (stats.windowStart && elapsed < 5.0) return;
+    const uint64_t processCpu = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID);
+    const uint64_t mainCpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
+    if (!stats.windowStart) {
+        stats.windowStart = now;
+        stats.processCpu = processCpu;
+        stats.mainCpu = mainCpu;
+        return;
+    }
+    if (stats.updatedFrames || stats.samples) {
+        const double updated = stats.updatedFrames;
+        const double samples = stats.samples;
+        const auto msg = [NSString stringWithFormat:
+            @"BOXEDVN_X11_SDL fps=%.1f updates/s=%.1f upload_MiB/s=%.2f "
+             "render_mean_ms=%.2f cpu_process_pct=%.1f cpu_main_pct=%.1f "
+             "touch_samples=%llu touch_delivery_mean_ms=%.2f "
+             "touch_to_update_mean_ms=%.2f touch_to_update_max_ms=%.2f",
+            stats.frames / elapsed, updated / elapsed,
+            stats.bytes / (1048576.0 * elapsed),
+            updated ? stats.renderMicros / (1000.0 * updated) : 0.0,
+            (double)(processCpu - stats.processCpu) / (elapsed * 1e7),
+            (double)(mainCpu - stats.mainCpu) / (elapsed * 1e7),
+            (unsigned long long)stats.samples, samples ? stats.deliverySum / samples : 0.0,
+            samples ? stats.touchSum / samples : 0.0, stats.touchMax];
+        BVNLogWrite(BVNLogLevelInfo, "graphics", msg.UTF8String);
+    }
+    stats.windowStart = now;
+    stats.processCpu = processCpu;
+    stats.mainCpu = mainCpu;
+    stats.frames = stats.updatedFrames = stats.bytes = stats.renderMicros = stats.samples = 0;
+    stats.touchSum = stats.touchMax = stats.deliverySum = 0;
+}
+
 static std::atomic<double> gLivePerformanceFps {0.0};
 static std::atomic<double> gLivePerformanceFrameMs {0.0};
 std::atomic<bool> gLiveKeyboardVisible {false};
@@ -901,6 +963,7 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
     self.performanceFraction = CGPointMake(1.0, 0.0);
     self.performanceLastFrameCount =
         gPerformancePresentedFrames.load(std::memory_order_relaxed);
+    self.performanceLastSoftwareUpdateCount = gSoftwareUpdateCount;
     self.performanceLastSampleTime = CACurrentMediaTime();
 
     self.performanceTimer = [NSTimer timerWithTimeInterval:0.5
@@ -969,9 +1032,12 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
     const NSTimeInterval now = CACurrentMediaTime();
     const uint64_t frames =
         gPerformancePresentedFrames.load(std::memory_order_relaxed);
+    BVNReportSoftwarePerformance(now);
     const NSTimeInterval elapsed = MAX(0.001, now - self.performanceLastSampleTime);
     const double fps = (double)(frames - self.performanceLastFrameCount) / elapsed;
     self.performanceLastFrameCount = frames;
+    const double updates = (double)(gSoftwareUpdateCount - self.performanceLastSoftwareUpdateCount) / elapsed;
+    self.performanceLastSoftwareUpdateCount = gSoftwareUpdateCount;
     self.performanceLastSampleTime = now;
     // Published for the SwiftUI live-view readout, which shows these instead
     // of the in-guest panel while a host is registered.
@@ -983,6 +1049,9 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
     NSMutableArray<NSString*>* lines = [NSMutableArray array];
     if ([defaults boolForKey:kBVNPerformanceFPSKey]) {
         [lines addObject:[NSString stringWithFormat:@"FPS       %5.1f", fps]];
+        if (gSoftwarePerformance.frames) {
+            [lines addObject:[NSString stringWithFormat:@"Updates   %5.1f/s", updates]];
+        }
     }
     if ([defaults boolForKey:kBVNPerformanceRAMKey]) {
         const BVNMemoryReport memory = BVNMemoryProbe();
@@ -1000,6 +1069,11 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
     if ([defaults boolForKey:kBVNPerformanceFrameTimeKey]) {
         [lines addObject:[NSString stringWithFormat:@"Frame     %5.1f ms",
             fps > 0.01 ? 1000.0 / fps : 0.0]];
+        if (gSoftwarePerformance.lastTouchMs >= 0 &&
+                now - gSoftwarePerformance.lastTouchTime <= 5.0) {
+            [lines addObject:[NSString stringWithFormat:@"Touch→update %4.0f ms",
+                gSoftwarePerformance.lastTouchMs]];
+        }
     }
     if ([defaults boolForKey:kBVNPerformanceBatteryKey]) {
         const float level = UIDevice.currentDevice.batteryLevel;
@@ -1752,6 +1826,9 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
         point.x >= guestWidth || point.y >= guestHeight) {
         return NO;
     }
+    if (phase == 1 || (phase == 0 && self.directButtonHeld)) {
+        BVNMeasureDrawingTouch(touch);
+    }
     BVNGuestControlsSendPointer((int)lround(point.x), (int)lround(point.y),
                                 phase);
     if (phase != 2) {
@@ -1907,6 +1984,7 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
     p.azimuth = (3600 + (int32_t)lround(angle * 1800 / M_PI)) % 3600;
     uint32_t estimate = (touch.estimatedPropertiesExpectingUpdates & UITouchPropertyForce)
         ? touch.estimationUpdateIndex.unsignedIntValue : 0;
+    if (phase == 1 || phase == 0) BVNMeasureDrawingTouch(touch);
     _tabletContact.sample(owner, p, (int)lround(point.x), (int)lround(point.y), phase, estimate);
 }
 
@@ -3229,6 +3307,7 @@ extern "C" void BVNGuestCursorSelect(uint32_t id, int shape, bool visible) {
     self.performanceView.hidden = !enabled;
     self.performanceLastFrameCount =
         gPerformancePresentedFrames.load(std::memory_order_relaxed);
+    self.performanceLastSoftwareUpdateCount = gSoftwareUpdateCount;
     self.performanceLastSampleTime = CACurrentMediaTime();
     [self updatePerformanceOverlay:self.performanceTimer];
     [self applyMenuState];
@@ -3657,6 +3736,30 @@ extern "C" void BVNGuestPerformanceFramePresented(void) {
     }
 }
 
+extern "C" void BVNGuestSoftwareFrameSubmitted(uint64_t uploadedBytes, uint64_t renderMicros) {
+    BVNGuestPerformanceFramePresented();
+    auto& stats = gSoftwarePerformance;
+    ++stats.frames;
+    if (!uploadedBytes) return; // A cached redraw is not evidence of new guest pixels.
+    ++stats.updatedFrames;
+    ++gSoftwareUpdateCount;
+    stats.bytes += uploadedBytes;
+    stats.renderMicros += renderMicros;
+    if (stats.pendingTouch) {
+        const double now = CACurrentMediaTime();
+        const double delay = (now - stats.pendingTouch) * 1000;
+        if (delay >= 0 && delay <= 2000) {
+            ++stats.samples;
+            stats.touchSum += delay;
+            stats.touchMax = MAX(stats.touchMax, delay);
+            stats.deliverySum += (stats.pendingInjection - stats.pendingTouch) * 1000;
+            stats.lastTouchMs = delay;
+            stats.lastTouchTime = now;
+        }
+        stats.pendingTouch = stats.pendingInjection = 0;
+    }
+}
+
 extern "C" void BVNGuestOverlayGeometryDidChange(void) {
     if (!NSThread.isMainThread || gOverlay == nil) {
         return;
@@ -3712,6 +3815,7 @@ extern "C" void BVNGuestOverlayRemove(void) {
     if (!NSThread.isMainThread || gOverlay == nil) {
         return;
     }
+    gSoftwarePerformance = {};
     [gOverlay.performanceTimer invalidate];
     gOverlay.performanceTimer = nil;
     [gOverlay prepareForTeardown];

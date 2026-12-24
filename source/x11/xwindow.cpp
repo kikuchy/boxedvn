@@ -28,6 +28,7 @@ extern "C" void BVNGuestCompositeX11Patch(const U8* pixels, U32 pitch,
 	U32 activeHeight, bool windowIsActiveAncestor);
 #endif
 #include "knativesystem.h"
+#include "softwaretextureupload.h"
 
 void XWindowChanges::read(KMemory* memory, U32 address) {
 	x = memory->readd(address);
@@ -1080,10 +1081,14 @@ void XWindow::draw() {
 				KNativeSystem::getScreen()->canBltToScreen() ? 1 : 0);
 		}
 	}
-	KNativeSystem::getScreen()->putBitsOnWnd(id, data, visual?visual->bits_per_rgb:32, bytes_per_line, screenX, screenY, width(), height(), palette, isDirty || needsFirstUpload);
+	const NativeDirtyRect damage{dirtyLeft, dirtyTop, dirtyRight - dirtyLeft,
+		dirtyBottom - dirtyTop};
+	KNativeSystem::getScreen()->putBitsOnWnd(id, data, visual?visual->bits_per_rgb:32,
+		bytes_per_line, screenX, screenY, width(), height(), palette,
+		isDirty || needsFirstUpload, dirtyBoundsValid && !needsFirstUpload ? &damage : nullptr);
 	dirtyBoundsValid = false;
-	unlockData();
 	isDirty = false;
+	unlockData();
 
 	iterateMappedChildrenBackToFront([](const XWindowPtr& child) {
 		child->draw();

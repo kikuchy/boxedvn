@@ -36,7 +36,8 @@ public:
     U32 sdlTextureWidth = 0;
 
     U8* bits = nullptr;
-    U32 bitsSize;
+    U32 bitsSize = 0;
+    bool textureReady = false;
 
     void ensureSize(U32 size) {
         if (bitsSize < size) {
@@ -86,7 +87,7 @@ public:
     U32 getLastUpdateTime() override;
 
     void clear() override;
-    void putBitsOnWnd(U32 id, U8* bits, U32 bitsPerPixel, U32 srcPitch, S32 dstX, S32 dstY, U32 width, U32 height, U32* palette, bool isDirty) override;
+    void putBitsOnWnd(U32 id, U8* bits, U32 bitsPerPixel, U32 srcPitch, S32 dstX, S32 dstY, U32 width, U32 height, U32* palette, bool isDirty, const NativeDirtyRect* damage) override;
     void present() override;
     bool presentedSinceLastCheck() override;
     void clearTextureCache(U32 id) override;
@@ -147,6 +148,8 @@ private:
 
 #ifdef BOXEDWINE_IOS
     bool guestLoadingVisible = false;
+    U64 softwareFrameStart = 0;
+    U64 softwareUploadBytes = 0;
     boxedvn::SoftwareViewport guestSoftwareViewport;
 
     void drawIOSGuestLoading();
