@@ -15,7 +15,7 @@ D:の読み書きはiPadOSのファイル選択権限に基づきます。Window
 
 ## 別のMacでランタイムを配置する
 
-ランタイムとSAIのバイナリはGitに含めません。既存の私用パイロットを使えるMacでは、Xcodeの実行前に一度 `Scripts/stage-pilot.sh <st-jit・data・touch.jsが入ったパイロットディレクトリ>` を実行してください。準備には32ビットMinGWとPython 3が必要です。パイロットの素材名はスクリプトの冒頭、Wasm版の再ビルド方法はリポジトリの `tools/boxedwine26r2/README.md` を参照してください。Xcodeプロジェクト本体は生成済みです。設定を変えた場合だけ `xcodegen generate` で再生成できます。
+ランタイムとSAIのバイナリはGitに含めません。既存の私用パイロットを使えるMacでは、Xcodeの実行前に一度 `Scripts/stage-pilot.sh <パイロット素材ディレクトリ> <修正したBoxedWineのBuild/Jitディレクトリ>` を実行してください。第2引数には、下記の手順でファイル上書き修正を適用し、再ビルドした `boxedwine.js` と `boxedwine.wasm` の組を指定します。準備には32ビットMinGWとPython 3が必要です。パイロットの素材名はスクリプトの冒頭、Wasm版の再ビルド方法はリポジトリの `tools/boxedwine26r2/README.md` を参照してください。Xcodeプロジェクト本体は生成済みです。設定を変えた場合だけ `xcodegen generate` で再生成できます。
 
 ## テスト
 

@@ -43,3 +43,16 @@ telemetry and does not measure when the ink becomes visible on the display.
 
 Run `node tools/boxedwine26r2/pilot-touch.test.cjs` for the standalone routing
 and diagnostics regression test.
+
+## Guest rename regression
+
+The WKWebView experiment also applies `rename-parent-link.patch`. This corrects
+the renamed file's guest directory entry when the destination parent is a
+symbolic link, as in Wine's drive aliases. It does not change Wine or the
+native BoxedVN target.
+
+After `make jit`, run `bash tools/boxedwine26r2/test-rename.sh /path/to/upstream-checkout`
+with a Linux i386-capable GCC, zip, Python and Playwright Chromium. The test
+uses a tiny synthetic guest and does not require Wine or SAI. It checks
+replacement and immediate reopen through both a regular directory and its
+alias, Japanese names, and the no-op case where both aliases name one file.

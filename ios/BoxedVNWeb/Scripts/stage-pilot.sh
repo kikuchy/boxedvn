@@ -1,9 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 project="$(cd "$(dirname "$0")/.." && pwd)"
-source_dir="${1:?usage: $0 directory-containing-st-jit-and-data}"
+source_dir="${1:?usage: $0 pilot-assets BoxedWine-Build/Jit}"
+engine_dir="${2:?pass the patched BoxedWine Build/Jit directory}"
 destination="$project/App/Web"
-for name in boxedwine.js boxedwine.wasm boxedwine-shell.js boxedwine.css fsfs.js pilot.html; do
+for name in boxedwine.js boxedwine.wasm; do
+  test -s "$engine_dir/$name"
+done
+for name in boxedwine-shell.js boxedwine.css fsfs.js pilot.html; do
   test -s "$source_dir/st-jit/$name"
 done
 for name in pilot-wine11.zip sai-trial.zip; do
@@ -11,7 +15,10 @@ for name in pilot-wine11.zip sai-trial.zip; do
 done
 test -s "$source_dir/touch.js"
 mkdir -p "$destination/data" "$destination/st-jit"
-for name in boxedwine.js boxedwine.wasm boxedwine-shell.js boxedwine.css fsfs.js; do
+for name in boxedwine.js boxedwine.wasm; do
+  cp "$engine_dir/$name" "$destination/st-jit/$name"
+done
+for name in boxedwine-shell.js boxedwine.css fsfs.js; do
   cp "$source_dir/st-jit/$name" "$destination/st-jit/$name"
 done
 cp "$source_dir/touch.js" "$destination/touch.js"

@@ -1,0 +1,43 @@
+diff --git a/source/io/fsfilenode.cpp b/source/io/fsfilenode.cpp
+index 267ef9d..4408089 100644
+--- a/source/io/fsfilenode.cpp
++++ b/source/io/fsfilenode.cpp
+@@ -583,7 +583,13 @@ U32 FsFileNode::rename(BString path) {
+         return -K_ENOENT;
+     }
+ 
++    // Use the resolved directory for both the host operation and the guest
++    // cache. Wine often passes a path through a dosdevices directory link.
+     BString fileName = Fs::getFileNameFromPath(path);
++    path = parent->path.stringByApppendingPath(fileName);
++    if (path == this->path) {
++        return 0;
++    }
+     Fs::localNameToRemote(fileName);
+     BString nativePath = parent->nativePath.stringByApppendingPath(fileName);
+ 
+@@ -619,9 +625,8 @@ U32 FsFileNode::rename(BString path) {
+         this->path = path;
+         this->nativePath = nativePath;
+         this->name = Fs::getFileNameFromPath(path);
+-        std::shared_ptr<FsNode> parentNode = Fs::getNodeFromLocalPath(B(""), Fs::getParentPath(path), false);
+-        parentNode->addChild(shared_from_this());
+-        this->parent = parentNode;
++        parent->addChild(shared_from_this());
++        this->parent = parent;
+         return 0;
+     }
+ 
+@@ -688,10 +693,8 @@ U32 FsFileNode::rename(BString path) {
+             this->path = path;
+             this->nativePath = nativePath;
+             this->name = Fs::getFileNameFromPath(path);
+-            BString parentPath = Fs::getParentPath(path);
+-            std::shared_ptr<FsNode> parentNode = Fs::getNodeFromLocalPath(B(""), parentPath, false);
+-            parentNode->addChild(shared_from_this());
+-            this->parent = parentNode;            
++            parent->addChild(shared_from_this());
++            this->parent = parent;
+         } else {
+             result = -translateErr(errno);
+             KNativeThread::sleep(100); // not sure why on Windows doesNativePathExist fails sometimes, debian stretch /usr/bin/dpkg -i /var/local/xbitmaps_1.1.1-2_all.deb seems to cause this in a reproducible way
