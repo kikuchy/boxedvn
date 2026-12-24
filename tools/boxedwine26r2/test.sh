@@ -23,6 +23,7 @@ for f in boxedwine.html boxedwine.js boxedwine.wasm boxedwine.css boxedwine-shel
     [[ "$f" != boxedwine.html ]] || name=index.html
     ln -s "$build/$f" "$fixture/player/$name"
 done
+node --test "$engine/project/emscripten/boxedwine-shell.test.cjs"
 bash "$engine/tools/boxedwin/build.sh" "$fixture/guest"
 python3 - "$fixture" <<'PY'
 from pathlib import Path

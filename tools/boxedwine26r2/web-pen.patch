@@ -237,3 +237,63 @@ index 1b5e0c4..8c7384d 100644
      if (EAX>439) {
          result = -K_ENOSYS;
          kdebug("no syscall for %d", EAX);
+diff --git a/project/emscripten/boxedwine-shell.js b/project/emscripten/boxedwine-shell.js
+--- a/project/emscripten/boxedwine-shell.js
++++ b/project/emscripten/boxedwine-shell.js
+@@ -326,19 +326,16 @@
+             };
+         }
+         function getEnvProp() {
+-            var property = getParameter("env").trim();
+-            if(allowParameterOverride()){
+-                if(property.length > 6) {
+-                	if( (property.startsWith("%22") && property.endsWith("%22") )
+-                		|| (property.startsWith('%27') && property.endsWith('%27'))){
+-                    	let kv = property.substring(3, property.length - 3).split(':');
+-                    	return kv[0].trim() + "=" + kv[1].trim();
+-                	}else{
+-	                	console.log("ENV property must be in quoted string");
+-                	}
+-                }
+-            }
+-            return '';
++            if (!allowParameterOverride()) return '';
++            const property = decodeUrlValue(getParameter("env")).trim();
++            const quote = property[0];
++            if ((quote !== '"' && quote !== "'") || property[property.length - 1] !== quote) return '';
++            const content = property.slice(1, -1);
++            const separator = content.indexOf(':');
++            if (separator < 1) return '';
++            const name = content.slice(0, separator).trim();
++            if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return '';
++            return name + "=" + content.slice(separator + 1).trim();
+         }
+         function getCPU() {
+             var cpu = getParameter("cpu");
+diff --git a/project/emscripten/boxedwine-shell.test.cjs b/project/emscripten/boxedwine-shell.test.cjs
+--- a/project/emscripten/boxedwine-shell.test.cjs
++++ b/project/emscripten/boxedwine-shell.test.cjs
+@@ -1019,3 +1019,23 @@
+     const iso = await loadDisc('http://localhost/?cdrom=e:game.iso', { 'game.iso': 'data' });
+     assert.deepEqual(iso.requests, ['game.iso']);
+ });
++
++test('encoded WinTab override reaches the emulator alongside nomono', () => {
++    const url = 'http://localhost/?wine-override=nomono&storage=memory&env=' +
++        encodeURIComponent('"WINEDLLOVERRIDES:wintab32=n"');
++    const { params } = launcher(url);
++    assert.equal(params.filter(value => value === '-env').length, 1);
++    assert.equal(params[params.indexOf('-env') + 1], 'WINEDLLOVERRIDES=wintab32=n;mscoree,mshtml=');
++});
++
++test('environment parameter accepts legacy quotes and preserves later colons', () => {
++    const { params } = launcher('http://localhost/?storage=memory&env=%27WINEDEBUG:-fixme:all%27');
++    assert.equal(params[params.indexOf('-env') + 1], 'WINEDEBUG=-fixme:all');
++});
++
++test('malformed quoted environment parameter does not stop launcher setup', () => {
++    for (const env of ['%22NO_SEPARATOR%22', '%22bad%20name%3Afoo%22']) {
++        const { params } = launcher('http://localhost/?storage=memory&env=' + env);
++        assert.equal(params.includes('-env'), false);
++    }
++});
