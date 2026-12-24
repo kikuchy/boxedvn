@@ -88,7 +88,7 @@ public:
 	U32 wineMonitorGeneration() const { return liveMonitorGeneration.load(std::memory_order_acquire); }
 	void processExit(U32 pid);
 
-	bool draw(bool drawNow = false);
+	bool draw(bool drawNow = false, U32 idleRefreshMs = 0);
 	const XWindowPtr& getRoot();
 	U32 getEventTime();
 	U32 getInputModifiers();
@@ -132,7 +132,7 @@ public:
 
 	bool trace = false;
 	bool traceGC = false;
-	bool isDisplayDirty = false;
+	std::atomic_bool isDisplayDirty{false};
 
 	CLXFBConfigPtr getFbConfig(U32 id);	
 	U32 getFbConfigCount();

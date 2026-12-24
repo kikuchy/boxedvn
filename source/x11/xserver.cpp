@@ -21,6 +21,7 @@
 #include <chrono>
 #endif
 #include "x11.h"
+#include "x11drawpacing.h"
 #include "x11bridge64.h"
 #include "knativesystem.h"
 #include "ksocket.h"
@@ -376,19 +377,16 @@ void XServer::initClipboard() {
 	});
 }
 
-bool XServer::draw(bool drawNow) {
+bool XServer::draw(bool drawNow, U32 idleRefreshMs) {
 	static U32 lastDraw;
 
-	if (!isDisplayDirty || !root) {
+	if (!root || (!isDisplayDirty && !idleRefreshMs)) {
 		return false;
 	}
 	{
 		BOXEDWINE_CRITICAL_SECTION;
-		if (!isDisplayDirty) {
-			return false;
-		}
-		U32 now = KSystem::getMilliesSinceStart();
-		if (!drawNow && (now - lastDraw < 16)) {
+		const U32 now = KSystem::getMilliesSinceStart();
+		if (!boxedvn::shouldDrawX11(isDisplayDirty, drawNow, now - lastDraw, idleRefreshMs)) {
 			return false;
 		}
 		lastDraw = now;

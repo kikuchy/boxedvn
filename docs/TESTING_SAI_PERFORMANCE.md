@@ -47,3 +47,11 @@ subsequent 32-bit update uses the accumulated X11 rectangle and source row
 pitch. Measure upload bytes **and** observed delay: a large Wine repaint can
 cover the whole window, and smaller transfers alone do not make x86 code run
 faster.
+
+The iOS software X11 redraw pacing candidate keeps dirty draws and explicit
+XFlush immediate (the existing 16 ms limit only applies to periodic dirty
+draws), but uses the popup recovery redraw after 100 ms with no submission
+instead of forcing it for each poll. Verify menu, palette and popup opening
+and dismissal, canvas changes, rotation and resume alongside stroke tests.
+Lower raw FPS is expected while the picture is unchanged; compare updates,
+input-to-update latency and matched drawable waiting while drawing.

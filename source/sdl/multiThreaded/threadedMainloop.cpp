@@ -87,8 +87,18 @@ bool doMainLoop() {
         XServer* server = XServer::getServer(true);
         BVN_MAIN_PHASE("x11-draw");
         if (server) {
-            server->isDisplayDirty = true; // a bit of a hack, sometimes popups in Basstour get missed and don't draw
-            server->draw();
+#ifdef BOXEDWINE_IOS
+            auto screen = KNativeSystem::getScreen();
+            if (screen && screen->canBltToScreen()) {
+                // Preserve the fallback for guest popups that miss a dirty
+                // notification, but do not use every display slot for cached pixels.
+                server->draw(false, 100);
+            } else
+#endif
+            {
+                server->isDisplayDirty = true; // A fallback for missed guest popups.
+                server->draw();
+            }
             timeout = 17;
         } 
         BVN_MAIN_PHASE("framebuffer");
