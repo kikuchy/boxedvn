@@ -73,6 +73,14 @@ public:
     virtual U32 lastAccessedNano() { return (U32)(lastAccessed() % 1000) * 1000000; }
     virtual U64 lastStatusChanged() { return lastModified(); }
     virtual U32 lastStatusChangedNano() { return lastModifiedNano(); }
+    struct StatTimes {
+        U64 accessedMs, modifiedMs, changedMs;
+        U32 accessedNs, modifiedNs, changedNs;
+    };
+    virtual StatTimes statTimes() {
+        return {lastAccessed(), lastModified(), lastStatusChanged(),
+                lastAccessedNano(), lastModifiedNano(), lastStatusChangedNano()};
+    }
     virtual U64 length()=0;
     virtual FsOpenNode* open(U32 flags)=0;    
     virtual U32 getType(bool checkForLink)=0;

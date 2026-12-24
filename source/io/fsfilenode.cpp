@@ -233,6 +233,58 @@ U32 FsFileNode::lastModifiedNano() {
     return FsNode::lastModifiedNano();
 }
 
+FsNode::StatTimes FsFileNode::statTimes() {
+    const auto& atime = hardLinkState ? hardLinkState->accessTimeOverride : accessTimeOverride;
+    const auto& mtime = hardLinkState ? hardLinkState->modifiedTimeOverride : modifiedTimeOverride;
+    StatTimes times{};
+    if (atime.active) {
+        times.accessedMs = fileTimeOverrideMillis(atime);
+        times.accessedNs = atime.nanos;
+    }
+    if (mtime.active) {
+        times.modifiedMs = fileTimeOverrideMillis(mtime);
+        times.modifiedNs = mtime.nanos;
+    }
+    if (!atime.active || !mtime.active) {
+        PLATFORM_STAT_STRUCT buf;
+        if (PLATFORM_STAT(getNativePathForData().c_str(), &buf) == 0) {
+            if (!atime.active) {
+                times.accessedMs = (U64)buf.st_atime * 1000;
+#if defined(__APPLE__) && !defined(BOXEDWINE_MSVC)
+                times.accessedNs = (U32)buf.st_atimespec.tv_nsec;
+#elif !defined(BOXEDWINE_MSVC)
+                times.accessedNs = (U32)buf.st_atim.tv_nsec;
+#endif
+            }
+            if (!mtime.active) {
+                times.modifiedMs = (U64)(buf.st_mtime ? buf.st_mtime : buf.st_ctime) * 1000;
+#if defined(__APPLE__) && !defined(BOXEDWINE_MSVC)
+                times.modifiedNs = (U32)(buf.st_mtime ? buf.st_mtimespec.tv_nsec : buf.st_ctimespec.tv_nsec);
+#elif !defined(BOXEDWINE_MSVC)
+                times.modifiedNs = (U32)(buf.st_mtime ? buf.st_mtim.tv_nsec : buf.st_ctim.tv_nsec);
+#endif
+            }
+#ifdef BOXEDWINE_ZLIB
+        } else if (zipNode) {
+            const U64 zipMs = zipNode->lastModified();
+            const U32 zipNs = (U32)(zipMs % 1000) * 1000000;
+            if (!atime.active) {
+                times.accessedMs = zipMs;
+                times.accessedNs = zipNs;
+            }
+            if (!mtime.active) {
+                times.modifiedMs = zipMs;
+                times.modifiedNs = zipNs;
+            }
+#endif
+        }
+    }
+    // FsFileNode, like the individual getters, reports mtime as ctime.
+    times.changedMs = times.modifiedMs;
+    times.changedNs = times.modifiedNs;
+    return times;
+}
+
 void FsFileNode::clearModifiedTimeOverride() {
     FsFileTimeOverride& timeOverride = this->hardLinkState ?
         this->hardLinkState->modifiedTimeOverride : this->modifiedTimeOverride;

@@ -1,0 +1,81 @@
+// Execute the production timestamp snapshot with deterministic filesystem inputs.
+#include <cstdint>
+#include <cstdlib>
+#include <cstdio>
+#include <memory>
+#include <string>
+
+using U32 = uint32_t;
+using U64 = uint64_t;
+struct FsFileTimeOverride { bool active=false; U64 seconds=0; U32 nanos=0; };
+static U64 fileTimeOverrideMillis(const FsFileTimeOverride& t) {
+    return t.seconds*1000+t.nanos/1000000;
+}
+#define BOXEDWINE_ZLIB 1
+// Use the host's timestamp field spelling to exercise the production branches.
+struct Timestamp { long tv_nsec; };
+struct TestStat {
+    U64 st_atime=11, st_mtime=22, st_ctime=33;
+    Timestamp st_atimespec{123456789}, st_mtimespec{234567890}, st_ctimespec{345678901};
+    Timestamp st_atim{123456789}, st_mtim{234567890}, st_ctim{345678901};
+};
+static TestStat fixture;
+static unsigned statCalls;
+static bool hostExists=true;
+#define PLATFORM_STAT_STRUCT TestStat
+static int PLATFORM_STAT(const char*, TestStat* result) {
+    ++statCalls;
+    *result=fixture;
+    return hostExists ? 0 : -1;
+}
+struct Link { FsFileTimeOverride accessTimeOverride, modifiedTimeOverride; };
+struct Zip { U64 lastModified() { return 45234; } };
+struct FsNode {
+    struct StatTimes { U64 accessedMs, modifiedMs, changedMs; U32 accessedNs, modifiedNs, changedNs; };
+};
+struct FsFileNode : FsNode {
+    std::shared_ptr<Link> hardLinkState;
+    FsFileTimeOverride accessTimeOverride, modifiedTimeOverride;
+    std::shared_ptr<Zip> zipNode;
+    std::string getNativePathForData() { return "fixture"; }
+    StatTimes statTimes();
+};
+@BOXEDVN_FS_STAT_TIMES_BODY@
+
+static void check(bool ok, const char* message) {
+    if (!ok) { std::fprintf(stderr, "%s\n", message); std::exit(1); }
+}
+int main() {
+    FsFileNode node;
+    auto t=node.statTimes();
+    check(statCalls==1 && t.accessedMs==11000 && t.accessedNs==123456789 &&
+          t.modifiedMs==22000 && t.modifiedNs==234567890 &&
+          t.changedMs==t.modifiedMs && t.changedNs==t.modifiedNs,
+          "host times must come from one stat");
+    fixture.st_mtime=0;
+    t=node.statTimes();
+    check(statCalls==2 && t.modifiedMs==33000 && t.modifiedNs==345678901,
+          "preserve the native ctime fallback when mtime is zero");
+    node.hardLinkState=std::make_shared<Link>();
+    node.hardLinkState->modifiedTimeOverride={true,55,314159265};
+    node.accessTimeOverride={true,66,222222222};
+    t=node.statTimes();
+    check(statCalls==3 && t.accessedMs==11000 && t.modifiedMs==55314 &&
+          t.changedNs==314159265, "shared hard-link override takes precedence");
+    node.hardLinkState->accessTimeOverride={true,77,987654321};
+    t=node.statTimes();
+    check(statCalls==3 && t.accessedMs==77987 && t.accessedNs==987654321,
+          "both overrides should avoid stat entirely");
+    node.hardLinkState.reset();
+    node.accessTimeOverride={};
+    hostExists=false;
+    node.zipNode=std::make_shared<Zip>();
+    t=node.statTimes();
+    check(statCalls==4 && t.accessedMs==45234 && t.accessedNs==234000000 &&
+          t.modifiedMs==45234 && t.changedNs==234000000,
+          "archive-only file keeps the ZIP timestamp");
+    node.zipNode.reset();
+    t=node.statTimes();
+    check(statCalls==5 && !t.accessedMs && !t.modifiedMs && !t.changedNs,
+          "missing entries retain zero timestamps");
+}

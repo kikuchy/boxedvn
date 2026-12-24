@@ -4200,12 +4200,13 @@ U32 KProcess::statx(FD dirfd, BString path, U32 flags, U32 mask, U32 buf) {
     if (node->isLink()) {
         mode |= K__S_IFLNK;
     }
-    U64 atime = node->lastAccessed();
-    U64 mtime = node->lastModified();
-    U64 ctime = node->lastStatusChanged();
+    const auto times = node->statTimes();
     U32 hardLinkCount = node->getHardLinkCount();
 
-    writeStatX(memory, buf, node->getId(), node->rdev, hardLinkCount, userId, groupId, mode, len, (U32)(atime / 1000), node->lastAccessedNano(), (U32)(mtime / 1000), node->lastModifiedNano(), (U32)(ctime / 1000), node->lastStatusChangedNano());
+    writeStatX(memory, buf, node->getId(), node->rdev, hardLinkCount, userId, groupId, mode, len,
+        (U32)(times.accessedMs / 1000), times.accessedNs,
+        (U32)(times.modifiedMs / 1000), times.modifiedNs,
+        (U32)(times.changedMs / 1000), times.changedNs);
     return 0;
 }
 
