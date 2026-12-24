@@ -27,7 +27,10 @@ time spent there before the SDL batch flush, and the combined batch flush and
 present duration. On paired frames, `paired_batch_flush_mean_ms` and
 `paired_submit_mean_ms` split that last duration using SDL's existing batch
 flush and present operations. A Metal batch flush may include both drawable
-acquisition and command encoding; it does not isolate those from each other.
+acquisition and command encoding. With the patched iOS SDL2, the
+`paired_drawable_calls` counter and `paired_drawable_total_per_frame_ms` isolate
+time in the existing `nextDrawable` call, averaged over all paired frames.
+Zero calls means there is no drawable timing to interpret.
 Neither phase
 nor a completed SDL call measures when the panel showed the frame. Zero paired
 frames means no matched samples; do not interpret the placeholder means as

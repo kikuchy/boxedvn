@@ -38,7 +38,10 @@ extern "C" bool BVNGuestPresentationContentRect(int* x, int* y, int* w, int* h);
 extern "C" void BVNGuestStartupNoticeSetVisible(bool visible);
 extern "C" void BVNGuestSoftwareFrameSubmitted(U64 uploadedBytes, U64 renderMicros,
                                                 U64 presentMicros, bool fromFlush, U64 queueMicros,
-                                                U64 batchFlushMicros);
+                                                U64 batchFlushMicros, U32 drawableCalls,
+                                                U64 drawableMicros);
+extern "C" Uint64 SDL_BoxedVNTrackMetalDrawable(SDL_bool active, Uint32* calls)
+    __attribute__((weak_import));
 extern "C" void BVNGuestStartupNoticeSetProgress(size_t allocationCount);
 extern "C" void BVNGuestCursorDefine(U32 id, const U8* bgraPixels,
                                       int width, int height,
@@ -625,7 +628,10 @@ void KNativeScreenSDL::present(boxedvn::SoftwareDrawTiming timing) {
             // make that flush explicit to time it, without getting another
             // drawable or scheduling another presentation.
             U64 afterBatch = presentStart;
-            if (timing.fromFlush && softwareUploadBytes) {
+            const bool matched = timing.fromFlush && softwareUploadBytes;
+            const bool trackDrawable = matched && SDL_BoxedVNTrackMetalDrawable;
+            if (trackDrawable) SDL_BoxedVNTrackMetalDrawable(SDL_TRUE, nullptr);
+            if (matched) {
                 SDL_RenderFlush(renderer);
                 afterBatch = SDL_GetPerformanceCounter();
             }
@@ -634,11 +640,15 @@ void KNativeScreenSDL::present(boxedvn::SoftwareDrawTiming timing) {
 #ifdef BOXEDWINE_IOS
             const U64 end = SDL_GetPerformanceCounter();
             const U64 hz = SDL_GetPerformanceFrequency();
+            Uint32 drawableCalls = 0;
+            const Uint64 drawableTicks = trackDrawable ?
+                SDL_BoxedVNTrackMetalDrawable(SDL_FALSE, &drawableCalls) : 0;
             BVNGuestSoftwareFrameSubmitted(softwareUploadBytes,
                 (end - softwareFrameStart) * 1000000ull / hz,
                 (end - presentStart) * 1000000ull / hz,
                 timing.fromFlush, timing.queueMicros,
-                (afterBatch - presentStart) * 1000000ull / hz);
+                (afterBatch - presentStart) * 1000000ull / hz, drawableCalls,
+                drawableTicks * 1000000ull / hz);
 #endif
         }
     }

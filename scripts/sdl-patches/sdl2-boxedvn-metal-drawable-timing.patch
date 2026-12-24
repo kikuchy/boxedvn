@@ -1,0 +1,36 @@
+--- a/src/render/metal/SDL_render_metal.m
++++ b/src/render/metal/SDL_render_metal.m
+@@ -28,0 +29 @@
++#include "SDL_timer.h"
+@@ -418,0 +420,20 @@
++#if defined(__IPHONEOS__)
++/* BoxedVN's private diagnostic hook. Both the renderer and the caller use
++ * the current UI thread; track nothing outside a requested frame. */
++static _Thread_local SDL_bool bvn_track_drawable;
++static _Thread_local Uint32 bvn_drawable_calls;
++static _Thread_local Uint64 bvn_drawable_ticks;
++
++Uint64 SDL_BoxedVNTrackMetalDrawable(SDL_bool active, Uint32 *calls)
++{
++    const Uint64 ticks = bvn_drawable_ticks;
++    if (calls != NULL) {
++        *calls = bvn_drawable_calls;
++    }
++    bvn_drawable_calls = 0;
++    bvn_drawable_ticks = 0;
++    bvn_track_drawable = active;
++    return ticks;
++}
++#endif
++
+@@ -434,0 +456,3 @@
++#if defined(__IPHONEOS__)
++                const Uint64 bvn_start = bvn_track_drawable ? SDL_GetPerformanceCounter() : 0;
++#endif
+@@ -435,0 +460,6 @@
++#if defined(__IPHONEOS__)
++                if (bvn_track_drawable) {
++                    bvn_drawable_ticks += SDL_GetPerformanceCounter() - bvn_start;
++                    ++bvn_drawable_calls;
++                }
++#endif

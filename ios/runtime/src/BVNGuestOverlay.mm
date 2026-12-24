@@ -522,7 +522,8 @@ static void BVNReportSoftwarePerformance(double now) {
              "present_mean_ms=%.2f xflush/s=%.1f xflush_wall_mean_ms=%.2f "
              "paired_flush_frames=%llu paired_queue_mean_ms=%.2f "
              "paired_before_present_mean_ms=%.2f paired_present_mean_ms=%.2f "
-             "paired_batch_flush_mean_ms=%.2f paired_submit_mean_ms=%.2f",
+             "paired_batch_flush_mean_ms=%.2f paired_submit_mean_ms=%.2f "
+             "paired_drawable_calls=%llu paired_drawable_total_per_frame_ms=%.2f",
             stats.frames / elapsed, updated / elapsed,
             stats.bytes / (1048576.0 * elapsed),
             updated ? stats.renderMicros / (1000.0 * updated) : 0.0,
@@ -535,7 +536,8 @@ static void BVNReportSoftwarePerformance(double now) {
             (unsigned long long)paired.count, paired.queueMicros / pairedDivisor,
             paired.beforePresentMicros / pairedDivisor, paired.presentMicros / pairedDivisor,
             paired.batchFlushMicros / pairedDivisor,
-            (paired.presentMicros - paired.batchFlushMicros) / pairedDivisor];
+            (paired.presentMicros - paired.batchFlushMicros) / pairedDivisor,
+            (unsigned long long)paired.drawableCalls, paired.drawableMicros / pairedDivisor];
         BVNLogWrite(BVNLogLevelInfo, "graphics", msg.UTF8String);
     }
     stats.windowStart = now;
@@ -3765,7 +3767,8 @@ extern "C" void BVNGuestSoftwareFrameSubmitted(uint64_t uploadedBytes,
                                                  uint64_t renderMicros,
                                                  uint64_t presentMicros,
                                                  bool fromFlush, uint64_t queueMicros,
-                                                 uint64_t batchFlushMicros) {
+                                                 uint64_t batchFlushMicros, uint32_t drawableCalls,
+                                                 uint64_t drawableMicros) {
     BVNGuestPerformanceFramePresented();
     auto& stats = gSoftwarePerformance;
     ++stats.frames;
@@ -3776,7 +3779,7 @@ extern "C" void BVNGuestSoftwareFrameSubmitted(uint64_t uploadedBytes,
     stats.renderMicros += renderMicros;
     stats.presentMicros += presentMicros;
     stats.pairedFlush.record({fromFlush, queueMicros}, uploadedBytes, renderMicros,
-                             presentMicros, batchFlushMicros);
+                             presentMicros, batchFlushMicros, drawableCalls, drawableMicros);
     if (stats.pendingTouch) {
         const double now = CACurrentMediaTime();
         const double delay = (now - stats.pendingTouch) * 1000;
