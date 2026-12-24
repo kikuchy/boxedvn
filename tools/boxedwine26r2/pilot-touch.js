@@ -6,44 +6,54 @@
   const timing = (() => {
     if (new URLSearchParams(window.location.search).get('inkTiming') !== '1') return null;
     const out=document.createElement('output');
-    out.style.cssText='display:block;white-space:pre-wrap;font:14px system-ui;padding:8px;color:#172d50;background:#eef4fd';
-    out.textContent='計測中：空のキャンバスに指で線を1本引いてください';
-    const controls=document.getElementById('controls');
-    if(controls)controls.appendChild(out);
+    out.id='inkTimingState';
+    out.setAttribute('aria-live','polite');
+    out.style.cssText='position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom, 0px));z-index:2147483647;pointer-events:none;white-space:normal;box-sizing:border-box;background:#173667;color:#fff;border:2px solid #b8d3ff;border-radius:9px;padding:10px 14px;font:600 14px/1.4 system-ui,sans-serif';
+    out.textContent='描画計測：空のキャンバスに指かApple Pencilで線を引いてください';
+    document.body.appendChild(out);
     let run=null, token=0;
     const clock=() => performance.now();
     const add=(xs,v)=>{ if(Number.isFinite(v)&&v>=0&&xs.length<300)xs.push(v); };
     const summary=xs=>{
-      if(!xs.length)return 'なし';
+      if(!xs.length)return '計測なし';
       const a=xs.slice().sort((x,y)=>x-y);
       return [a[Math.ceil(a.length*.5)-1],a[Math.ceil(a.length*.95)-1],a.at(-1)].map(Math.round).join('/');
     };
-    return {
-      begin(){
-        const id=++token;
-        run={begin:clock(),events:[],guest:[],frames:[],last:0};
-        const monitor=t=>{
-          if(!run || id!==token)return;
-          if(run.last)add(run.frames,t-run.last);
-          run.last=t;
-          if(clock()-run.begin<10000)requestAnimationFrame(monitor);
-        };
+    function finish(id) {
+      if(!run || id!==run.id)return;
+      const last=run;run=null;++token;window.clearTimeout(last.timeout);
+      out.textContent='描画計測（中央値/95%/最大、ms）：入力待ち '+summary(last.events)+
+        '｜フレーム間隔 '+summary(last.frames)+
+        (last.guest.length ? '｜Wineへ渡す処理 '+summary(last.guest) : '')+'｜移動 '+last.moves+' 件';
+    }
+    function begin(e){
+      if(run || !e.isPrimary || e.button!==0 || !inside(e.target) ||
+         !window.Module?.__boxedwineInputHandlersInstalled)return;
+      const id=++token;
+      run={id:e.pointerId,begin:clock(),events:[],guest:[],frames:[],last:0,moves:0,timeout:0};
+      out.textContent='描画計測：入力を記録中。指またはペンを離すと結果が表示されます。';
+      run.timeout=window.setTimeout(()=>{if(run && id===token)finish(run.id);},7000);
+      const monitor=t=>{
+        if(!run || id!==token)return;
+        if(run.last)add(run.frames,t-run.last);
+        run.last=t;
         requestAnimationFrame(monitor);
-      },
-      move(event, entered, finished){
-        if(!run)return;
-        let stamp=event.timeStamp;
+      };
+      requestAnimationFrame(monitor);
+    }
+    return {
+      begin,
+      observe(e){
+        if(!run || e.pointerId!==run.id)return;
+        ++run.moves;
+        let stamp=e.timeStamp;
         if(stamp>1e12)stamp-=performance.timeOrigin;
-        if(stamp>0)add(run.events,entered-stamp);
-        add(run.guest,finished-entered);
+        if(stamp>0)add(run.events,clock()-stamp);
       },
-      end(){
-        if(!run)return;
-        const last=run;run=null;++token;
-        out.textContent='描画計測（中央値/95%/最大、ms）：入力待ち '+summary(last.events)+
-          '｜Wineへ渡す処理 '+summary(last.guest)+'｜ブラウザのフレーム間隔 '+summary(last.frames)+
-          '｜移動 '+last.guest.length+' 件';
-      }
+      dispatch(e,entered,finished){
+        if(run && e.pointerId===run.id)add(run.guest,finished-entered);
+      },
+      finish
     };
   })();
   let contact = null;
@@ -72,7 +82,11 @@
     if (e) { remember(e); consume(e); }
     contact=null;
     window.Module._boxedwineEmscriptenMouseButton(0,0,...p,0);
-    timing?.end();
+  }
+  if (timing) {
+    window.addEventListener('pointerdown',timing.begin,options);
+    window.addEventListener('pointermove',timing.observe,options);
+    for (const type of ['pointerup','pointercancel','lostpointercapture']) window.addEventListener(type,e=>timing.finish(e.pointerId),options);
   }
   window.addEventListener('pointerdown', e => {
     if (e.pointerType !== 'touch' || !e.isPrimary || !inside(e.target) || contact) return;
@@ -81,7 +95,6 @@
     consume(e); remember(e);
     const p=point(e,s);
     contact={id:e.pointerId,surface:s,point:p};
-    timing?.begin();
     try { e.target.setPointerCapture(e.pointerId); } catch {}
     m._boxedwineEmscriptenMouseMove(...p,0);
     m._boxedwineEmscriptenMouseButton(1,0,...p,0);
@@ -92,7 +105,7 @@
     const entered=timing ? performance.now() : 0;
     contact.point=point(e,contact.surface);
     window.Module._boxedwineEmscriptenMouseMove(...contact.point,0);
-    if (timing) timing.move(e,entered,performance.now());
+    if (timing) timing.dispatch(e,entered,performance.now());
   },options);
   for (const type of ['pointerup','pointercancel','lostpointercapture']) window.addEventListener(type,finish,options);
   window.addEventListener('blur',()=>finish(null));
