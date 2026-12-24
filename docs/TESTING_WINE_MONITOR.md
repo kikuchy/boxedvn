@@ -1,7 +1,17 @@
 # Live software monitor geometry (Wine 11)
 
-For an interpreter host built with `BOXEDWIN_TEST_INPUT=ON`, run
-`scripts/test-wine-monitor-live.sh build/boxedwin TinyCore15Wine11.0.zip`.
+For a Linux interpreter host built with `BOXEDWIN_TEST_INPUT=ON`, run the
+fixture with a **staged, patched** Wine 11 ZIP. From the repository root:
+
+```sh
+runtime="$(mktemp -d)"
+scripts/stage-local-runtime.sh "$runtime" --require-patched-wine
+scripts/test-wine-monitor-live.sh build/boxedwin "$runtime/boxedwine.zip"
+```
+
+The pinned download (unmodified `TinyCore15Wine11.0.zip`, cached at
+`third_party/rootfs/wine11.zip`) is a negative control: the monitor changes
+size, but an already maximized window does not fill the new work area.
 The fixture keeps a maximized and a normal Win32 window alive while
 switching portrait → landscape → portrait. It checks screen metrics,
 the active display mode, monitor geometry, and the current work area
@@ -15,9 +25,21 @@ On iPad, enable **Match iPad Display** for a 32-bit Wine software session.
 The picture fits immediately; after the viewport has settled for 200 ms
 without a pressed guest pointer button, the Windows monitor changes too.
 The Wine 11 reflow patch moves only already maximized top-level windows
-to the new work area, on their own UI threads. The regression needs a
-Wine 11 archive with that patch. A local build can overlay its i386 Unix
-`win32u.so` using `BOXEDVN_WINE11_LOCAL_WIN32U`. Stock Wine may need one
+to the new work area, on their own UI threads. For a local iPad or Simulator
+build that must include this and the SAI edit-history fix, pass
+`--bundle-local-runtime --require-patched-wine`. These flags use both patched
+i386 Unix modules:
+
+- `build/wine11-sai-history/ntdll.so` or `BOXEDVN_WINE11_LOCAL_NTDLL`, built with
+  [the in-place rename patch](../tools/buildWine/patches/wine11-in-place-file-rename.patch).
+- `build/wine11-live-monitor/win32u.so` or `BOXEDVN_WINE11_LOCAL_WIN32U`, built with
+  [the reflow patch](../tools/buildWine/patches/wine11-reflow-maximized-on-display-change.patch).
+
+The strict flag stops staging if an input is missing or is the pinned stock
+module. It takes already-built modules; it does not compile Wine or replace
+the runtime in an existing app. With only `--bundle-local-runtime`, staging
+still accepts the pinned stock archive if there are no local modules.
+Stock Wine may need one
 manual Restore/Maximize after rotation. Fixed-resolution, FEX64 and
 accelerated sessions keep their existing behavior.
 

@@ -13,6 +13,10 @@ font copy. It still needs a separately obtained SAI. The flag does not
 publish anything or change the default release inputs. See
 [local assets and redistribution](BUILD_IOS.md#local-use-runtime-assets).
 
+To require both Wine patches for SAI history and rotation, add
+`--require-patched-wine` to `--bundle-local-runtime`. See the
+[patched Wine inputs and regression](TESTING_WINE_MONITOR.md).
+
 1. If Wine was not bundled or already installed, choose **Download Wine 11**
    in the first-launch wizard. If you skipped it, reopen it in **Settings →
    Root filesystem → Set Up Wine 11…**. Manual ZIP import remains available.

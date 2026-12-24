@@ -182,6 +182,10 @@ takes precedence while installed. The app installs the fallback font into
 32-bit Wine prefixes when starting a session. Existing prefix fonts are not
 overwritten. SAI is not bundled.
 
+To require both Wine patches for SAI history and rotation, add
+`--require-patched-wine` to `--bundle-local-runtime`. See the
+[patched Wine inputs and regression](TESTING_WINE_MONITOR.md).
+
 This is deliberately opt-in and is not a clearance for redistributing the
 app with the archive. The Noto font is distributed under the SIL Open Font
 License 1.1: the unmodified font, copyright notice and license text are

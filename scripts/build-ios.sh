@@ -9,6 +9,7 @@
 #                        [--sign]
 #                        [--skip-dependencies]
 #                        [--no-bundled-rootfs | --bundle-local-runtime]
+#                        [--require-patched-wine]
 #                        [--enable-fex64]
 #                        [--require-tablet]
 #                        [--preflight]
@@ -25,6 +26,7 @@
 # local use. It is not a redistribution approval.
 # Optional local Wine 11 modules are selected by stage-local-runtime.sh, including
 # BOXEDVN_WINE11_LOCAL_NTDLL and BOXEDVN_WINE11_LOCAL_WIN32U.
+# --require-patched-wine requires both local modules in the bundled runtime.
 #
 # --preflight builds the WinTab driver if the compiler is available, prepares
 # dependencies, checks the generated Xcode project and configures CMake. It
@@ -43,6 +45,7 @@ SIGN=0
 SKIP_DEPENDENCIES=0
 NO_BUNDLED_ROOTFS=0
 BUNDLE_LOCAL_RUNTIME=false
+REQUIRE_PATCHED_WINE=false
 ENABLE_FEX64=0
 REQUIRE_TABLET=0
 PREFLIGHT=0
@@ -52,7 +55,7 @@ X64_GRAPHICS_RUNTIME_INPUT=""
 DXMT_NATIVE_ARCHIVE=""
 
 usage() {
-    sed -n '2,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [[ $# -gt 0 ]]; do
@@ -65,6 +68,7 @@ while [[ $# -gt 0 ]]; do
         --skip-dependencies) SKIP_DEPENDENCIES=1; shift ;;
         --no-bundled-rootfs) NO_BUNDLED_ROOTFS=1; shift ;;
         --bundle-local-runtime) BUNDLE_LOCAL_RUNTIME=true; shift ;;
+        --require-patched-wine) REQUIRE_PATCHED_WINE=true; shift ;;
         --enable-fex64) ENABLE_FEX64=1; shift ;;
         --require-tablet) REQUIRE_TABLET=1; shift ;;
         --preflight)     PREFLIGHT=1; shift ;;
@@ -80,6 +84,10 @@ while [[ $# -gt 0 ]]; do
         *)               die "Unknown argument '$1'. Run with --help." ;;
     esac
 done
+
+if [[ $REQUIRE_PATCHED_WINE == true && $BUNDLE_LOCAL_RUNTIME != true ]]; then
+    die "--require-patched-wine requires --bundle-local-runtime."
+fi
 
 if [[ $BUNDLE_LOCAL_RUNTIME == true && $NO_BUNDLED_ROOTFS -eq 1 ]]; then
     die "--bundle-local-runtime cannot be combined with --no-bundled-rootfs."
@@ -337,11 +345,10 @@ fi
 
 LOCAL_RUNTIME="${BOXEDVN_ROOT}/build/local-runtime/BoxedVNLocalRuntime"
 if [[ $BUNDLE_LOCAL_RUNTIME == true ]]; then
-    if [[ $SKIP_DEPENDENCIES -eq 1 ]]; then
-        "${BOXEDVN_SCRIPT_DIR}/stage-local-runtime.sh" "$LOCAL_RUNTIME" --cached-only
-    else
-        "${BOXEDVN_SCRIPT_DIR}/stage-local-runtime.sh" "$LOCAL_RUNTIME"
-    fi
+    stage_args=("$LOCAL_RUNTIME")
+    if [[ $SKIP_DEPENDENCIES -eq 1 ]]; then stage_args+=(--cached-only); fi
+    if [[ $REQUIRE_PATCHED_WINE == true ]]; then stage_args+=(--require-patched-wine); fi
+    "${BOXEDVN_SCRIPT_DIR}/stage-local-runtime.sh" "${stage_args[@]}"
 fi
 
 log "Generating the application project"

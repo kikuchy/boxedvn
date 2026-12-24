@@ -6,7 +6,7 @@ source "${BOXEDVN_SCRIPT_DIR}/dependencies.lock.sh"
 
 usage() {
     cat <<'HELP'
-Usage: scripts/build-ios-simulator.sh [--skip-dependencies] [--require-tablet] [--bundle-local-runtime] [--run UDID]
+Usage: scripts/build-ios-simulator.sh [--skip-dependencies] [--require-tablet] [--bundle-local-runtime] [--require-patched-wine] [--run UDID]
 Builds a Release Simulator .app without Apple Developer provisioning.
 --require-tablet builds and bundles the 32-bit WinTab DLL (requires MinGW).
 --run UDID installs and launches it on the specified booted iOS Simulator.
@@ -15,6 +15,7 @@ Builds a Release Simulator .app without Apple Developer provisioning.
   BOXEDVN_WINE11_LOCAL_NTDLL for a locally built Wine 11.0 i386 module.
   Uses build/wine11-live-monitor/win32u.so if present, or an explicit
   BOXEDVN_WINE11_LOCAL_WIN32U for the patched Wine 11.0 i386 window manager.
+--require-patched-wine requires both local modules in the bundled runtime.
 This build does not generate an IPA.
 HELP
 }
@@ -22,12 +23,14 @@ HELP
 skip_dependencies=0
 require_tablet=0
 bundle_local_runtime=false
+require_patched_wine=false
 simulator_udid=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --skip-dependencies) skip_dependencies=1; shift ;;
         --require-tablet) require_tablet=1; shift ;;
         --bundle-local-runtime) bundle_local_runtime=true; shift ;;
+        --require-patched-wine) require_patched_wine=true; shift ;;
         --run)
             [[ $# -ge 2 && "$2" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]] \
                 || die "Pass the UDID of a booted iOS Simulator (xcrun simctl list devices booted)."
@@ -36,6 +39,10 @@ while [[ $# -gt 0 ]]; do
         *) die "Unknown argument '$1'. Run with --help." ;;
     esac
 done
+
+if [[ $require_patched_wine == true && $bundle_local_runtime != true ]]; then
+    die "--require-patched-wine requires --bundle-local-runtime."
+fi
 
 require_macos
 [[ "$(uname -m)" == arm64 ]] \
@@ -148,11 +155,10 @@ if [[ $require_tablet -eq 1 ]]; then
 fi
 local_runtime="$stage/build/local-runtime/BoxedVNLocalRuntime"
 if [[ $bundle_local_runtime == true ]]; then
-    if [[ $skip_dependencies -eq 1 ]]; then
-        "${BOXEDVN_SCRIPT_DIR}/stage-local-runtime.sh" "$local_runtime" --cached-only
-    else
-        "${BOXEDVN_SCRIPT_DIR}/stage-local-runtime.sh" "$local_runtime"
-    fi
+    stage_args=("$local_runtime")
+    if [[ $skip_dependencies -eq 1 ]]; then stage_args+=(--cached-only); fi
+    if [[ $require_patched_wine == true ]]; then stage_args+=(--require-patched-wine); fi
+    "${BOXEDVN_SCRIPT_DIR}/stage-local-runtime.sh" "${stage_args[@]}"
 fi
 # A separate bundle ID keeps the Simulator's app data distinct.
 sed -e 's/^    SUPPORTED_PLATFORMS: iphoneos$/    SUPPORTED_PLATFORMS: iphonesimulator/' \
