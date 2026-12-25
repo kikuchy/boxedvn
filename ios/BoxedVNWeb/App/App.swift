@@ -37,21 +37,7 @@ final class Player: UIViewController, WKScriptMessageHandlerWithReply, WKNavigat
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
-        configuration.userContentController.addScriptMessageHandler(Bridge(self), contentWorld: .page, name: "bvn")
-        web = WKWebView(frame: .zero, configuration: configuration)
-        web.isOpaque = false
-        web.backgroundColor = .black
-        web.scrollView.isScrollEnabled = false
-        web.scrollView.contentInsetAdjustmentBehavior = .never
-        web.navigationDelegate = self
-        #if DEBUG
-        web.isInspectable = true
-        #endif
-        layout(web)
-        NSLayoutConstraint.activate([web.leadingAnchor.constraint(equalTo: view.leadingAnchor), web.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            web.topAnchor.constraint(equalTo: view.topAnchor), web.bottomAnchor.constraint(equalTo: view.bottomAnchor)])
+        createWebView()
 
         var buttonConfig = UIButton.Configuration.filled()
         buttonConfig.title = "D:"
@@ -80,6 +66,34 @@ final class Player: UIViewController, WKScriptMessageHandlerWithReply, WKNavigat
         announce("SAIを準備しています…")
         start()
     }
+    private func createWebView() {
+        // The new private data store avoids reusing the previous Wine session
+        // and its compiled Wasm in the same WebContent process.
+        if let previous = web {
+            previous.navigationDelegate = nil
+            previous.configuration.userContentController.removeScriptMessageHandler(forName: "bvn")
+            previous.stopLoading()
+            previous.removeFromSuperview()
+            web = nil
+        }
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.userContentController.addScriptMessageHandler(Bridge(self), contentWorld: .page, name: "bvn")
+        web = WKWebView(frame: .zero, configuration: configuration)
+        web.isOpaque = false
+        web.backgroundColor = .black
+        web.scrollView.isScrollEnabled = false
+        web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.navigationDelegate = self
+        #if DEBUG
+        web.isInspectable = true
+        #endif
+        layout(web)
+        NSLayoutConstraint.activate([web.leadingAnchor.constraint(equalTo: view.leadingAnchor), web.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            web.topAnchor.constraint(equalTo: view.topAnchor), web.bottomAnchor.constraint(equalTo: view.bottomAnchor)])
+        view.sendSubviewToBack(web)
+    }
+
     private func layout(_ child: UIView) { view.addSubview(child); child.translatesAutoresizingMaskIntoConstraints = false }
 
     private func start() {
@@ -221,6 +235,7 @@ final class Player: UIViewController, WKScriptMessageHandlerWithReply, WKNavigat
                     DispatchQueue.main.async {
                         self.mounting = false
                         self.mountName = name ?? ""
+                        self.createWebView()
                         self.loadPlayer()
                     }
                 } catch {
@@ -246,14 +261,19 @@ final class Player: UIViewController, WKScriptMessageHandlerWithReply, WKNavigat
         return url.scheme == expected.scheme && url.host == expected.host && url.port == expected.port && url.path == expected.path
     }
 
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { announce("WebKitが停止しました。未保存の作業は復元できません。アプリを開き直してください。") }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard webView === web else { return }
+        announce("WebKitが停止しました。未保存の作業は復元できません。アプリを開き直してください。")
+    }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard webView === web else { return }
         announce("読み込めません: " + error.localizedDescription)
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
         replyHandler: @escaping (Any?, String?) -> Void) {
-        guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url, isPlayer(url),
+        guard userContentController === web.configuration.userContentController,
+              message.frameInfo.isMainFrame, let url = message.frameInfo.request.url, isPlayer(url),
               let request = message.body as? [String: Any], let op = request["op"] as? String else {
             replyHandler(nil, "Untrusted frame"); return
         }
