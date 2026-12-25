@@ -185,7 +185,9 @@ final class Player: UIViewController, WKScriptMessageHandlerWithReply, WKNavigat
             self.present(picker, animated: true)
         })
         if !mountName.isEmpty {
-            alert.addAction(UIAlertAction(title: "割り当てを解除", style: .default) { _ in self.changeFolder(nil) })
+            alert.addAction(UIAlertAction(title: "割り当てを解除", style: .default) { _ in
+                self.confirmDetach()
+            })
             alert.addAction(UIAlertAction(title: "D: の書き込みを反映", style: .default) { _ in
                 self.mounting = true
                 self.flush { error in
@@ -197,6 +199,15 @@ final class Player: UIViewController, WKScriptMessageHandlerWithReply, WKNavigat
         alert.addAction(UIAlertAction(title: "閉じる", style: .cancel))
         alert.popoverPresentationController?.sourceView = control
         alert.popoverPresentationController?.sourceRect = control.bounds
+        present(alert, animated: true)
+    }
+
+    private func confirmDetach() {
+        let alert = UIAlertController(title: "D: の割り当てを解除しますか？",
+            message: "SAIを再起動します。未保存の作業は失われます。作業中の場合は、キャンセルして先に保存してください。",
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel))
+        alert.addAction(UIAlertAction(title: "解除して再起動", style: .destructive) { _ in self.changeFolder(nil) })
         present(alert, animated: true)
     }
 
