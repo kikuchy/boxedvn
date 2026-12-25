@@ -6,6 +6,30 @@
     const permission = async () => "granted";
     let mounted = null, viewport = null, surface = 0, running = false, report = "", resizeTimer = 0;
     let listingCount = 0, listingBytes = 0;
+
+    // Begin reading the bundled Wine archive while the WebAssembly runtime
+    // initializes. The vendor shell still decides when to install the root.
+    const rootName = "pilot-wine11.zip";
+    const rootURL = new URL("../data/" + rootName, location.href).href;
+    const originalLoadFile = loadFile, originalCreateFile = createFile;
+    let prefetchedRoot = fetch(rootURL).then(response => {
+        if (response.status !== 200) return null;
+        return response.arrayBuffer().then(buffer => new Uint8Array(buffer));
+    }).catch(() => null);
+    loadFile = (prefix, name, callback) => {
+        if (!prefetchedRoot || name !== rootName || new URL(prefix + name, location.href).href !== rootURL)
+            return originalLoadFile(prefix, name, callback);
+        const pending = prefetchedRoot;
+        prefetchedRoot = null;
+        return pending.then(bytes => bytes ? callback(bytes) : originalLoadFile(prefix, name, callback))
+            .catch(failArchiveSetup);
+    };
+    createFile = (dir, name, bytes) => {
+        if (dir !== "/" || name !== rootName) return originalCreateFile(dir, name, bytes);
+        // This Uint8Array owns a fetched ArrayBuffer. MEMFS may take it
+        // directly rather than making a second ~110 MiB copy.
+        return FS.createDataFile(dir, name, bytes, true, true, true);
+    };
     const payload = bytes => {
         let value = "";
         for (let i = 0; i < bytes.length; i += 8192)

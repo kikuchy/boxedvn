@@ -13,6 +13,10 @@ async function test() {
     const notices = [];
     const scope = createContext({
         BVNFilename: filename,
+        URL,
+        location: {href: 'http://127.0.0.1:12345/test/st-jit/player.html'},
+        fetch: async () => ({status: 404}),
+        loadFile() {}, createFile() {}, failArchiveSetup() {},
         btoa,
         FS: {isFile: m => m === 32768, isDir: () => false},
         MEMFS: {},
