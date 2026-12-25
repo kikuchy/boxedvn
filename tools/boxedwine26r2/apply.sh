@@ -11,8 +11,11 @@ if [[ -n "$(git -C "$engine" status --porcelain)" ]]; then
     exit 65
 fi
 patches=("$work/web-pen.patch" "$work/rename-parent-link.patch")
-if [[ "${BOXEDWINE_WEB_INK_PHASES:-0}" == 1 ]]; then
+if [[ "${BOXEDWINE_WEB_INK_PHASES:-0}" == 1 || "${BOXEDWINE_WEB_INK_DETAILS:-0}" == 1 ]]; then
     patches+=("$work/ink-phases.patch")
+fi
+if [[ "${BOXEDWINE_WEB_INK_DETAILS:-0}" == 1 ]]; then
+    patches+=("$work/ink-output.patch" "$work/ink-runslice.patch")
 fi
 git -C "$engine" apply --check "${patches[@]}"
 for name in include/boxedpen.h tools/boxedwin; do

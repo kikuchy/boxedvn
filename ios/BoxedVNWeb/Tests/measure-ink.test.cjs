@@ -163,3 +163,90 @@ test('raw moves count toward X11 wait but never create an ink match', () => {
     assert.equal(a.rows[0].x11Queue,'20/20');
     assert.equal(a.rows[0].split,0);
 });
+
+function dirty(a, t, dark, id = 4) {
+    const width = 32, height = 30, stride = 136, address = 11;
+    const heap = new Uint8Array(address + stride * height).fill(255);
+    if (dark) {
+        // Coordinates relative to screen origin (2,3): (7,8)->(5,5).
+        for (const x of [5,6]) heap.fill(0,address+5*stride+x*4,address+5*stride+x*4+4);
+    }
+    a.setTime(t);
+    a.probe.x11Pixels(heap, address, stride, id, 2, 3, width,height,stride*height);
+}
+test('splits matching backing pixels from X11 acceptance to compositor', () => {
+    const a = fixture(null,true);
+    assert.equal(a.probe.wantsX11Pixels(),false);
+    a.frame(1);
+    a.pointer('down',10,4,5);
+    a.pointer('move',40,7,8);
+    assert.equal(a.probe.wantsX11Pixels(),true);
+    a.setTime(56); a.probe.x11Read(7,8,16);
+    dirty(a,70,true);
+    a.ink(7,8,true);
+    a.frame(80);
+    a.pointer('up',100,7,8);
+    a.frame(150);
+    a.tick(800);
+    const r = a.rows[0];
+    assert.equal(r.x11Output,1);
+    assert.equal(r.x11OutputAfterRead,1);
+    assert.equal(r.inputToX11Output,'30/30');
+    assert.equal(r.x11ReadToOutput,'14/14');
+    assert.equal(r.x11OutputToInk,'10/10');
+});
+
+test('rejects a transient backing candidate and avoids publication of coordinates', () => {
+    const a = fixture(null,true);
+    a.frame(1);
+    a.pointer('down',10,4,5);
+    a.pointer('move',40,7,8);
+    dirty(a,50,true);
+    dirty(a,60,false);
+    dirty(a,75,true);
+    a.ink(7,8,true);
+    a.frame(80);
+    a.pointer('up',100,7,8);
+    a.frame(150);
+    a.tick(800);
+    const r = a.rows[0];
+    assert.equal(r.inputToX11Output,'35/35');
+    assert.equal(r.x11OutputToInk,'5/5');
+    assert.equal(r.x11ReadToOutput,'—');
+    assert.doesNotMatch(JSON.stringify(r),/x11At|x11Window|clientX/);
+});
+
+test('never claims pixels arrived when nothing remains after release', () => {
+    const a = fixture(null,true);
+    a.frame(1);
+    a.pointer('down',10,4,5);
+    a.pointer('move',40,7,8);
+    dirty(a,50,true);
+    a.ink(7,8,true);
+    a.frame(80);
+    a.pointer('up',100,7,8);
+    a.ink(7,8,false);
+    a.frame(150);
+    a.tick(800);
+    assert.equal(a.rows[0].x11Output,0);
+    assert.equal(a.rows[0].x11OutputToInk,'—');
+});
+
+test('slice trace is inactive outside a stroke; reports only contained windows without paths', () => {
+    const a = fixture(null,false);
+    a.frame(1); assert.equal(a.probe.sliceActive(),false);
+    a.pointer('down',10,4,5); assert.equal(a.probe.sliceActive(),true);
+    a.pointer('move',40,7,8); a.setTime(60); a.probe.x11Read(7,8,20);
+    a.probe.runSlice(14,19,1200,500,1000,200,200,0,100,90,100);
+    a.probe.runSlice(56,64,2000,900,1000,500,200,0,1000,900,90);
+    a.probe.runSlice(66,72,2500,800,1000,400,200,200,2000,990,120);
+    a.probe.runSlice(73,76,200,500,200,50,75,20,100,60,10);
+    a.ink(7,8,true); a.frame(80); a.pointer('up',100,7,8);
+    a.probe.runSlice(99,102,200,500,200,50,75,20,100,60,10);
+    a.frame(150); a.tick(800); assert.equal(a.probe.sliceActive(),false);
+    const trace = a.rows[0].cpuSlices;
+    assert.deepEqual(trace.readToInk,{windowMs:20,n:2,edges:1,runMs:[2.7,1.3,1.2],sysMs:[0.5,0.3,0.2],schedulerQuota:[2100,1050,130]});
+    assert.deepEqual(trace.stroke.runMs,[5.9,2.7,3.2]);
+    assert.equal(trace.stroke.edges,1); assert.equal(trace.dropped,0);
+    assert.doesNotMatch(JSON.stringify(trace),/path|command|pointer/);
+});

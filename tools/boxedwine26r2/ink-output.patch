@@ -1,0 +1,33 @@
+--- a/source/x11/xwindow.cpp
++++ b/source/x11/xwindow.cpp
+@@ -19,6 +19,10 @@
+ #include "boxedwine.h"
+ #include "x11.h"
+ #include "knativesystem.h"
++
++#if defined(__EMSCRIPTEN__) && !defined(BOXEDWINE_MULTI_THREADED)
++#include <emscripten/em_asm.h>
++#endif
+ 
+ void XWindowChanges::read(KMemory* memory, U32 address) {
+ 	x = memory->readd(address);
+@@ -1044,6 +1048,19 @@
+ 	// Mapping or drawing it must schedule another presentation in that case.
+ 	isDirty = true;
+ 	XServer::getServer()->isDisplayDirty = true;
++#if defined(__EMSCRIPTEN__) && !defined(BOXEDWINE_MULTI_THREADED)
++	// Observe only mapped desktop-size windows, never pixmaps or the cursor.
++	// This callback samples only current pixels and never retains a heap view.
++	if (data && isMapped && parent && visual && visual->bits_per_rgb == 32 &&
++		width() >= 320 && height() >= 240 &&
++		EM_ASM_INT({ return globalThis.BVNInk?.wantsX11Pixels?.() ? 1 : 0; })) {
++		S32 x = 0, y = 0;
++		windowToScreen(x, y);
++		EM_ASM({ globalThis.BVNInk?.x11Pixels?.(HEAPU8, $0 >>> 0, $1 >>> 0, $2 >>> 0,
++			$3, $4, $5 >>> 0, $6 >>> 0, $7 >>> 0); },
++			data, bytes_per_line, id, x, y, width(), height(), size);
++	}
++#endif
+ }
+ 
+ int XWindow::copyImageData(KThread* thread, const std::shared_ptr<XGC>& gc, U32 data, U32 bytes_per_line, S32 bits_per_pixel, S32 src_x, S32 src_y, S32 dst_x, S32 dst_y, U32 width, U32 height) {

@@ -310,7 +310,14 @@ final class Player: UIViewController, WKScriptMessageHandlerWithReply, WKNavigat
             replyHandler(NSNull(), nil)
         } else if op == "inkMetrics", inkMetrics {
             if let value = request["value"] as? String, value.hasPrefix("BVNINK ") {
-                NSLog("%@", String(value.prefix(800)))
+                let bounded = String(value.prefix(1400))
+                if bounded.count <= 800 {
+                    NSLog("%@", bounded)
+                } else {
+                    let split = bounded.index(bounded.startIndex, offsetBy: 750)
+                    NSLog("%@", String(bounded[..<split]))
+                    NSLog("BVNINK+ %@", String(bounded[split...]))
+                }
                 #if targetEnvironment(simulator)
                 if ProcessInfo.processInfo.arguments.contains("--viewport-self-test") { announce(value) }
                 #endif

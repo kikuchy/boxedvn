@@ -35,6 +35,32 @@
         console.info(line);
         window.webkit.messageHandlers.bvn.postMessage({op: "inkMetrics", value: line}).catch(() => {});
     }
+    function sliceSummary(slices, lo, hi) {
+        const run=[0,0,0], sys=[0,0,0], quota=[0,0,0];
+        let n=0, edges=0;
+        if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi<=lo) return null;
+        for (const slice of slices) {
+            const [start,end]=slice;
+            if (end<=lo || start>=hi) continue;
+            // An outer scheduler slice can mix several processes. Do not
+            // ascribe an edge slice by guessing a fractional distribution.
+            if (start<lo || end>hi) { edges++; continue; }
+            n++;
+            for(let i=0;i<3;i++) {
+                run[i]+=slice[i+2]; sys[i]+=slice[i+5]; quota[i]+=slice[i+8];
+            }
+        }
+        const ms = xs => xs.map(x=>Math.round(x/100)/10);
+        return {windowMs:Math.round((hi-lo)*10)/10,n,edges,
+            runMs:ms(run),sysMs:ms(sys),schedulerQuota:quota};
+    }
+    function runSlice(...slice) {
+        const s=active;
+        if (!s || slice.length!==11 || !slice.every(x=>Number.isFinite(x)&&x>=0) ||
+            slice[1]<=slice[0] || slice[0]<s.start) return;
+        if (s.cpuSlices.length<6000) s.cpuSlices.push(slice);
+        else s.cpuDropped++;
+    }
     function finish(stroke) {
         if (stroke !== active) return;
         clearTimeout(stroke.timeout);
@@ -43,6 +69,11 @@
         const inkPoints = stroke.points.filter(p => p.first !== undefined && p.dark && p.lastConfirmed >= stroke.ended);
         const ink = inkPoints.map(p => p.first - p.at);
         const split = inkPoints.filter(p => p.readAt !== undefined && p.readAt <= p.first);
+        const witnessed = inkPoints.filter(p => p.x11At !== undefined && p.x11At <= p.first);
+        const outputSplit = witnessed.filter(p => p.readAt !== undefined && p.readAt <= p.x11At);
+        const pointCPU = stroke.cpuSlices.length ? outputSplit
+            .map(p => sliceSummary(stroke.cpuSlices,p.readAt,p.x11At))
+            .filter(row => row && row.n) : [];
         const end = now();
         const overlapping = polls.filter(p => p.from <= end && (p.until ?? end) >= stroke.start);
         if (poll && !overlapping.includes(poll)) overlapping.push(poll);
@@ -57,7 +88,24 @@
             x11Queue: stats(stroke.x11Queue), x11Events: stroke.x11Queue.length,
             inputToX11: stats(split.map(p => p.readAt - p.at)),
             x11ToInk: stats(split.map(p => p.first - p.readAt)), split: split.length,
+            x11Output: witnessed.length, x11OutputAfterRead: outputSplit.length,
+            inputToX11Output: stats(witnessed.map(p => p.x11At - p.at)),
+            x11ReadToOutput: stats(outputSplit.map(p => p.x11At - p.readAt)),
+            x11OutputToInk: stats(witnessed.map(p => p.first - p.x11At)),
             compose: stats(stroke.compose, 10), composedFrames: stroke.compose.length,
+            cpuSlices: stroke.cpuSlices.length ? {
+                // Buckets: SAI Wine process, wineserver, other guest.
+                stroke: sliceSummary(stroke.cpuSlices,stroke.start,stroke.ended||end),
+                // Cover earliest matched X11 read through last paired ink.
+                // This is across the matched interval; not sum per-event.
+                readToInk: split.length ? sliceSummary(stroke.cpuSlices,
+                    Math.min(...split.map(p=>p.readAt)),Math.max(...split.map(p=>p.first))) : null,
+                toOutputN:pointCPU.length,
+                toOutputSai:stats(pointCPU.map(p=>p.runMs[0]),10),
+                toOutputWineServer:stats(pointCPU.map(p=>p.runMs[1]),10),
+                toOutputElapsed:stats(pointCPU.map(p=>p.windowMs),10),
+                dropped:stroke.cpuDropped,
+            } : null,
             callbackHz: presentHz, submittedMiB: Math.round(stroke.pixels * 4 / 1048576 * 10) / 10,
             presents: stroke.writes, lists: lists.length, listMs:stats(lists.map(p => (p.until ?? end) - p.from)), folder: overlapping.map((p, i) => [p.reason, Math.round(durations[i]), p.until === undefined]),
         };
@@ -102,7 +150,7 @@
         const surface = document.getElementById("boxedwine-webgl-canvas-0");
         if (!surface) return;
         const stroke = {id:event.pointerId, type:event.pointerType, surface, start:now(), ended:0,
-            points:[], events:[], dispatch:[], rgba:[], present:[], x11Queue:[], compose:[], frames:0, pixels:0, writes:0, moves:0, sampleAt:-Infinity};
+            points:[], events:[], dispatch:[], rgba:[], present:[], x11Queue:[], compose:[], cpuSlices:[], cpuDropped:0, frames:0, pixels:0, writes:0, moves:0, sampleAt:-Infinity};
         active = stroke;
         stroke.timeout = setTimeout(() => {
             if (active !== stroke) return;
@@ -162,7 +210,7 @@
         s.frames++;
         for (const p of s.points) {
             p.dark = p.w === w && p.h === h && near(latest,p.x,p.y,true);
-            if (!p.dark) { p.first = undefined; continue; }
+            if (!p.dark) { p.first = p.x11At = p.x11Window = undefined; continue; }
             p.first ??= t;
             p.lastConfirmed = t;
         }
@@ -185,6 +233,37 @@
         }
         if (point && point.readAt === undefined && t >= point.at &&
             (point.first === undefined || t <= point.first)) point.readAt = t;
+    }
+    // Sample colocated black-in-white ink from a mapped 32-bit X11 backing
+    // window, before the compositor. There is no screen readback and no copy.
+    function wantsX11Pixels() { return !!active?.points.length; }
+    function x11Pixels(heap, addr, pitch, id, ox, oy, width, height, byteSize) {
+        const s = active;
+        if (!s || !heap || pitch < width * 4 || byteSize < pitch * height ||
+            addr + byteSize > heap.length) return;
+        let t;
+        for (const p of s.points) {
+            // Once the output appeared in the compositor, no later observation
+            // can establish that it was already in X11 before composition.
+            if (p.first !== undefined) continue;
+            const x = p.x - ox, y = p.y - oy;
+            if (x < 2 || y < 2 || x + 2 >= width || y + 2 >= height) continue;
+            let dark = 0;
+            for (let yy = y - 2; yy <= y + 2 && dark < 2; yy++) {
+                let j = addr + yy * pitch + (x - 2) * 4;
+                for (let xx = 0; xx < 5 && dark < 2; xx++, j += 4) {
+                    // XRGB/BGRX backing's unused high byte need not be opaque.
+                    if (Math.max(heap[j], heap[j+1], heap[j+2]) < 155) dark++;
+                }
+            }
+            if (dark >= 2 && p.x11At === undefined) {
+                t ??= now();
+                p.x11At = t;
+                p.x11Window = id;
+            } else if (dark < 2 && p.x11Window === id) {
+                p.x11At = p.x11Window = undefined;
+            }
+        }
     }
     function present(work, self, args) {
         // Observation runs outside the timing of the renderer itself.
@@ -231,7 +310,7 @@
     window.addEventListener("pointermove",move,options);
     for (const type of ["pointerup","pointercancel","lostpointercapture"])
         window.addEventListener(type,end,options);
-    window.BVNInk = {ready,present,folder,list,x11Read,
+    window.BVNInk = {ready,present,folder,list,x11Read,wantsX11Pixels,x11Pixels,runSlice,sliceActive:()=>Boolean(active),
         compositeStart: () => active ? now() : -1,
         compositeEnd: start => { if (active && start >= active.start) append(active.compose,now()-start); },
         conversionStart: () => active ? now() : undefined,

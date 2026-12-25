@@ -1,0 +1,97 @@
+--- a/source/kernel/kscheduler.cpp
++++ b/source/kernel/kscheduler.cpp
+@@ -22,3 +22,4 @@
+ #ifdef __EMSCRIPTEN__
+ #include <emscripten.h>
++#define BOXEDWINE_INK_SLICE_TRACE 1
+ #else
+@@ -282,6 +282,36 @@
+ U64 elapsedTimeMIPS;
+ U64 elapsedInstructionsMIPS;
+ 
++#if defined(__EMSCRIPTEN__) && defined(BOXEDWINE_INK_SLICE_TRACE)
++// Inspect only the requested executable name, never send argv or filenames.
++// Wine can keep the Linux executable as wine-preloader and put the PE in argv.
++// BString::contains would stop at embedded NULs in a guest execve command line.
++static unsigned inkSliceProcessBucket(KProcess* process) {
++    if (process->name.startsWith("wineserver",true) ||
++        process->exe.endsWith("/wineserver",true) || process->exe.endsWith("/wineserver32",true))
++        return 1;
++    if (process->name.compareTo("sai2.exe",true)==0 ||
++        process->exe.endsWith("/sai2.exe",true))
++        return 0;
++    static const char target[] = "sai2.exe";
++    const auto& args=process->commandLine;
++    for(int i=0;i+8<=args.length();++i) {
++        const char before=i?args.charAt(i-1):0;
++        const char after=i+8<args.length()?args.charAt(i+8):0;
++        if(before && before!='/' && before!='\\' && before!=' ' && before!='"' && before!=':') continue;
++        if(after && after!=' ' && after!='"') continue;
++        unsigned n=0;
++        for(;n<8;++n) {
++            char c=args.charAt(i+n);
++            if(c>='A' && c<='Z') c='a'+(c-'A');
++            if(c!=target[n]) break;
++        }
++        if(n==8) return 0;
++    }
++    return 2;
++}
++#endif
++
+ bool runSlice() {    
+     runTimers();
+ 
+@@ -296,6 +326,13 @@
+ 
+     U64 elapsedTime = 0;
+     const U64 sliceStart = schedulerMicroCounter();
++#if defined(__EMSCRIPTEN__) && defined(BOXEDWINE_INK_SLICE_TRACE)
++    const bool inkActive = EM_ASM_INT({return globalThis.BVNInk?.sliceActive?.() ? 1 : 0; });
++    U64 inkRun[3]={}, inkSys[3]={}, inkInstructions[3]={};
++    struct InkPid { U32 pid; unsigned bucket; };
++    InkPid inkPids[16];
++    unsigned inkPidCount=0;
++#endif
+     U64 nextTimerCheck = 1000;
+ 
+     while (!scheduledThreads.isEmpty() && elapsedTime<9000) {
+@@ -336,6 +373,22 @@
+ 
+         currentThread->userTime+=diff-sysCallTime;
+         currentThread->kernelTime+=sysCallTime;
++#if defined(__EMSCRIPTEN__) && defined(BOXEDWINE_INK_SLICE_TRACE)
++        if(inkActive) {
++            auto* p=currentThread->process.get();
++            unsigned j=0;
++            while(j<inkPidCount && inkPids[j].pid!=p->id) ++j;
++            unsigned bucket;
++            if(j<inkPidCount) bucket=inkPids[j].bucket;
++            else {
++                bucket=inkSliceProcessBucket(p);
++                if(inkPidCount<16) inkPids[inkPidCount++]={p->id,bucket};
++            }
++            inkRun[bucket]+=diff;
++            inkSys[bucket]+=sysCallTime<diff ? sysCallTime : diff;
++            inkInstructions[bucket]+=currentThread->cpu->blockInstructionCount;
++        }
++#endif
+ 
+         finishThreadTurn(currentThread);
+     }
+@@ -346,6 +399,15 @@
+             contextTime = increaseContextTime(contextTime);
+         }
+     }
++#if defined(__EMSCRIPTEN__) && defined(BOXEDWINE_INK_SLICE_TRACE)
++    if(inkActive) {
++        const double from=double(sliceStart)/1000.0, to=double(schedulerMicroCounter())/1000.0;
++        EM_ASM({globalThis.BVNInk?.runSlice?.($0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10);},
++            from,to,double(inkRun[0]),double(inkRun[1]),double(inkRun[2]),
++            double(inkSys[0]),double(inkSys[1]),double(inkSys[2]),
++            double(inkInstructions[0]),double(inkInstructions[1]),double(inkInstructions[2]));
++    }
++#endif
+     //klog("ran slice in %dus %d", (U32)elapsedTime, contextTime);    
+     
+     return true;
