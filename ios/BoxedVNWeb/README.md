@@ -15,12 +15,13 @@ D:の読み書きはiPadOSのファイル選択権限に基づきます。Window
 
 ## 別のMacでランタイムを配置する
 
-ランタイムとSAIのバイナリはGitに含めません。既存の私用パイロットを使えるMacでは、Xcodeの実行前に一度 `Scripts/stage-pilot.sh <パイロット素材ディレクトリ> <修正したBoxedWineのBuild/Jitディレクトリ>` を実行してください。第2引数には、下記の手順でファイル上書き修正を適用し、再ビルドした `boxedwine.js` と `boxedwine.wasm` の組を指定します。準備には32ビットMinGWとPython 3が必要です。パイロットの素材名はスクリプトの冒頭、Wasm版の再ビルド方法はリポジトリの `tools/boxedwine26r2/README.md` を参照してください。Xcodeプロジェクト本体は生成済みです。設定を変えた場合だけ `xcodegen generate` で再生成できます。
+ランタイムとSAIのバイナリはGitに含めません。既存の私用パイロットを使えるMacでは、Xcodeの実行前に一度 `Scripts/stage-pilot.sh <パイロット素材ディレクトリ> <修正したBoxedWineのBuild/Jitディレクトリ>` を実行してください。第2引数には、下記の手順でファイル上書き修正を適用し、再ビルドした `boxedwine.js` と `boxedwine.wasm` の組を指定します。準備には32ビットMinGWとPython 3が必要です。パイロットの素材名はスクリプトの冒頭、Wasm版の再ビルド方法はリポジトリの `tools/boxedwine26r2/README.md` を参照してください。D: の版チェックに対応するため、既存の環境でもこの変更を取得した後は同じ素材で一度ステージし直してください。Xcodeプロジェクト本体は生成済みです。設定を変えた場合だけ `xcodegen generate` で再生成できます。
 
 ## テスト
 
 - `python3 Tests/bound-web-jit.test.py`: JITの上限到達後に既存のインタープリター移行経路へ入ることを確認。
 - `node Tests/filename.test.cjs`: BoxedWineの内部エスケープと実ファイル名の往復。
+- `bash Tests/drive-revision.test.sh`（Mac）: 使い捨てのフォルダで、書き込み中の外部更新・新規作成、分割読み込み中の差し替え、通常の保存を確認。
 - `node Tests/drive-flush.test.cjs`: 配置済みのFSFSで同時更新・書き込み失敗・再試行を再現。
 - Xcodeの `ViewportUITests`: iPadシミュレーターでPortrait→Landscape→PortraitのSAIウィンドウ実寸をチェック。
 - iPadシミュレーターで `--drive-self-test` 起動: 試験用フォルダに対するWindowsのUnicodeファイル読み取り、一時ファイルの上書きリネーム、再オープン。個人のフォルダには触れません。

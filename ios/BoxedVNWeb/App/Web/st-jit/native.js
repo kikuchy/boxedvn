@@ -95,13 +95,13 @@
             kind: "file", name,
             async getFile() {
                 const meta = known || await bridge("stat", path);
-                return {lastModified: meta.lastModified, size: meta.size, async arrayBuffer() {
+                return {lastModified: meta.lastModified, size: meta.size, revision: meta.revision, async arrayBuffer() {
                     if (!Number.isSafeInteger(meta.size) || meta.size < 0 || meta.size > limit)
                         throw Error("D: のファイルが大きすぎます");
                     const bytes = new Uint8Array(meta.size);
                     for (let offset = 0; offset < bytes.length;) {
                         const requested = Math.min(chunk, bytes.length - offset);
-                        const value = atob(await bridge("read", path, {offset, count: requested}));
+                        const value = atob(await bridge("read", path, {offset, count: requested, expected: meta.revision}));
                         if (value.length !== requested) throw Error("読み込み中にファイルが変わりました");
                         for (let i = 0; i < value.length; i++) bytes[offset + i] = value.charCodeAt(i);
                         offset += value.length;
@@ -109,8 +109,8 @@
                     return bytes.buffer;
                 }};
             },
-            async createWritable() {
-                const id = await bridge("begin", path);
+            async createWritable({expectedRevision} = {}) {
+                const id = await bridge("begin", path, {expected: expectedRevision ?? "missing"});
                 let offset = 0;
                 return {
                     async write(bytes) {
@@ -125,7 +125,7 @@
                             throw e;
                         }
                     },
-                    async close() { await bridge("finish", path, {id, size: offset}); }
+                    async close() { return bridge("finish", path, {id, size: offset}); }
                 };
             }
         };

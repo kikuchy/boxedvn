@@ -1,9 +1,10 @@
+import Darwin
 import Foundation
 
 final class FolderDrive {
     static let chunk = 256 * 1024
     static let fileLimit = 192 * 1024 * 1024
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
     private let key = "driveDBookmark"
     private var root: URL?
     private var scoped = false
@@ -11,6 +12,7 @@ final class FolderDrive {
         var path: [String]
         var url: URL
         var offset: Int
+        var expected: String
     }
     private var writes: [String: Write] = [:]
 
@@ -27,6 +29,8 @@ final class FolderDrive {
             }
         }
     }
+
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
     deinit { release() }
     var name: String? { root?.lastPathComponent }
@@ -93,10 +97,34 @@ final class FolderDrive {
         return try outcome?.get() ?? NSNull()
     }
 
-    private func metadata(_ url: URL) throws -> [String: Any] {
-        let values = try url.resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey, .fileSizeKey])
-        return ["name": url.lastPathComponent, "kind": values.isDirectory == true ? "directory" : "file",
-                "size": values.fileSize ?? 0, "lastModified": (values.contentModificationDate?.timeIntervalSince1970 ?? 0)*1000]
+    private static let absentRevision = "missing"
+
+    private func metadata(_ url: URL, allowMissing: Bool = false) throws -> [String: Any] {
+        // Read inode and nanosecond timestamps afresh, not from URL's cached resource values.
+        var info = stat()
+        let rc = url.withUnsafeFileSystemRepresentation { path in
+            guard let path else { return Int32(-1) }
+            return lstat(path, &info)
+        }
+        if rc != 0 {
+            if errno == ENOENT && allowMissing { return ["revision": Self.absentRevision] }
+            if errno == ENOENT { throw Problem.missing }
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        let kind = info.st_mode & S_IFMT
+        guard kind == S_IFREG || kind == S_IFDIR else { throw Problem.changed }
+        let m = info.st_mtimespec, c = info.st_ctimespec
+        let revision = "\(info.st_dev):\(info.st_ino):\(info.st_size):\(m.tv_sec):\(m.tv_nsec):\(c.tv_sec):\(c.tv_nsec)"
+        return ["name": url.lastPathComponent, "kind": kind == S_IFDIR ? "directory" : "file",
+                "size": Int(info.st_size), "lastModified": Double(m.tv_sec) * 1000 + Double(m.tv_nsec) / 1_000_000,
+                "revision": revision]
+    }
+
+    private func requireVersion(_ url: URL, _ expected: String) throws {
+        let current = try metadata(url, allowMissing: true)
+        guard current["revision"] as? String == expected, current["kind"] as? String != "directory" else {
+            throw Problem.changed
+        }
     }
 
     func handle(_ request: [String: Any]) throws -> Any {
@@ -124,6 +152,7 @@ final class FolderDrive {
             let url = try resolve(path, missingLeaf: true)
             return try coordinated(url, write: true, replacing: true) { destination in
                 _ = try self.resolve(path, missingLeaf: true)
+                try self.requireVersion(destination, stage.expected)
                 let data = try Data(contentsOf: stage.url, options: .mappedIfSafe)
                 try data.write(to: destination, options: .atomic)
                 return try self.metadata(destination)
@@ -145,14 +174,18 @@ final class FolderDrive {
             }
         case "stat": return try metadata(url)
         case "read":
-            guard let offset = request["offset"] as? Int, let count = request["count"] as? Int,
+            guard let expected = request["expected"] as? String,
+                  let offset = request["offset"] as? Int, let count = request["count"] as? Int,
                   (0...Self.fileLimit).contains(offset), (0...Self.chunk).contains(count) else { throw Problem.limit }
             return try coordinated(url) { file in
                 _ = try self.resolve(path)
+                try self.requireVersion(file, expected)
                 let fd = try FileHandle(forReadingFrom: file)
                 defer { try? fd.close() }
                 try fd.seek(toOffset: UInt64(offset))
-                return try (fd.read(upToCount: count) ?? Data()).base64EncodedString()
+                let data = try fd.read(upToCount: count) ?? Data()
+                try self.requireVersion(file, expected)
+                return data.base64EncodedString()
             }
         case "mkdir":
             return try coordinated(url, write: true) { directory in
@@ -162,10 +195,12 @@ final class FolderDrive {
             }
         case "begin":
             guard writes.count < 4 else { throw Problem.limit }
+            guard let expected = request["expected"] as? String else { throw Problem.invalid }
+            try requireVersion(url, expected)
             let id = UUID().uuidString
             let temp = manager.temporaryDirectory.appendingPathComponent("boxedvn-write-" + id)
             guard manager.createFile(atPath: temp.path, contents: nil) else { throw Problem.invalid }
-            writes[id] = Write(path: path, url: temp, offset: 0)
+            writes[id] = Write(path: path, url: temp, offset: 0, expected: expected)
             return id
         case "remove":
             return try coordinated(url, write: true) { item in

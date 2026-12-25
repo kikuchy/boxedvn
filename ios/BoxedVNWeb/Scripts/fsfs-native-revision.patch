@@ -1,0 +1,93 @@
+--- fsfs.js
++++ fsfs.js
+@@ -68,7 +68,8 @@
+             return {
+                 timestamp: new Date(entryTime(entry)),
+                 mode: entry.mode,
+-                size: entrySize(entry)
++                size: entrySize(entry),
++                revision: entry.revision
+             };
+         }
+         // The baseline records, per synced path, the guest (local) and host
+@@ -96,7 +97,8 @@
+                 return false;
+             }
+             if (FS.isFile(a.mode)) {
+-                return entryTime(a) === entryTime(b) && entrySize(a) === entrySize(b);
++                return entryTime(a) === entryTime(b) && entrySize(a) === entrySize(b) &&
++                    (a.revision === undefined || b.revision === undefined || a.revision === b.revision);
+             }
+             return true;
+         }
+@@ -333,15 +335,18 @@
+                     }
+                     var timestamp = new Date();
+                     var size = 0;
++                    var revision = undefined;
+                     if (handle.kind === "file") {
+                         var file = await handle.getFile();
+                         timestamp = new Date(file.lastModified);
+                         size = file.size;
++                        revision = file.revision;
+                     }
+                     entries[joinPath(mount.mountpoint, path)] = {
+                         timestamp: timestamp,
+                         mode: handle.kind === "file" ? FSFS.FILE_MODE : FSFS.DIR_MODE,
+-                        size: size
++                        size: size,
++                        revision: revision
+                     };
+                 }
+                 return {type: "remote", entries: entries, handles: handles};
+@@ -390,7 +395,8 @@
+                         contents: new Uint8Array(await file.arrayBuffer()),
+                         mode: FSFS.FILE_MODE,
+                         timestamp: new Date(file.lastModified),
+-                        size: file.size
++                        size: file.size,
++                        revision: file.revision
+                     };
+                 } else if (handle.kind === "directory") {
+                     return {
+@@ -401,18 +407,17 @@
+                 }
+                 throw new Error("unknown kind: " + handle.kind);
+             },
+-            storeRemoteEntry: async function(handles, path, entry) {
++            storeRemoteEntry: async function(handles, path, entry, expected) {
+                 var parentDirHandle = handles.get(dirname(path));
+                 var handle = FS.isFile(entry.mode) ?
+                     await parentDirHandle.getFileHandle(basename(path), {create: true}) :
+                     await parentDirHandle.getDirectoryHandle(basename(path), {create: true});
+                 handles.set(path, handle);
+                 if (handle.kind === "file") {
+-                    var writable = await handle.createWritable({keepExistingData: false});
++                    var writable = await handle.createWritable({keepExistingData: false, expectedRevision: expected?.revision});
+                     await writable.write(entry.contents);
+-                    await writable.close();
+-                    var stored = await handle.getFile();
+-                    return {timestamp: new Date(stored.lastModified), mode: FSFS.FILE_MODE, size: stored.size};
++                    var stored = (await writable.close()) || await handle.getFile();
++                    return {timestamp: new Date(stored.lastModified), mode: FSFS.FILE_MODE, size: stored.size, revision: stored.revision};
+                 }
+                 return {timestamp: new Date(), mode: FSFS.DIR_MODE, size: 0};
+             },
+@@ -458,7 +463,7 @@
+                         });
+                     } else {
+                         var localEntry = FSFS.loadLocalEntry(createPath);
+-                        await FSFS.storeRemoteEntry(handles, relPath, localEntry);
++                        await FSFS.storeRemoteEntry(handles, relPath, localEntry, dst.entries[createPath]);
+                     }
+                     if (dst.entries[createPath]) {
+                         result.updated++;
+@@ -597,7 +602,7 @@
+                             continue;
+                         }
+                         var entryToStore = FSFS.loadLocalEntry(localPath);
+-                        var storedEntry = await FSFS.storeRemoteEntry(remote.handles, relPath, entryToStore);
++                        var storedEntry = await FSFS.storeRemoteEntry(remote.handles, relPath, entryToStore, remoteEntry);
+                         nextBaseline[localPath] = makeBaselineEntry(entryToStore, storedEntry);
+                         if (remoteEntry) {
+                             result.updated++;

@@ -14,13 +14,17 @@ for name in pilot-wine11.zip sai-trial.zip; do
   test -s "$source_dir/data/$name"
 done
 test -s "$source_dir/touch.js"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+patch -s -o "$tmp/fsfs.js" "$source_dir/st-jit/fsfs.js" "$project/Scripts/fsfs-native-revision.patch"
 mkdir -p "$destination/data" "$destination/st-jit"
 # Adapt this app's ST-JIT glue without changing the shared engine binary.
 python3 "$project/Scripts/bound-web-jit.py" "$engine_dir/boxedwine.js" "$destination/st-jit/boxedwine.js"
 cp "$engine_dir/boxedwine.wasm" "$destination/st-jit/boxedwine.wasm"
-for name in boxedwine-shell.js boxedwine.css fsfs.js; do
+for name in boxedwine-shell.js boxedwine.css; do
   cp "$source_dir/st-jit/$name" "$destination/st-jit/$name"
 done
+mv "$tmp/fsfs.js" "$destination/st-jit/fsfs.js"
 cp "$source_dir/touch.js" "$destination/touch.js"
 for name in pilot-wine11.zip sai-trial.zip; do
   cp -c "$source_dir/data/$name" "$destination/data/$name" 2>/dev/null || cp "$source_dir/data/$name" "$destination/data/$name"
@@ -36,8 +40,6 @@ html = html.replace('<script src=boxedwine.js async></script>', '<script src="fi
 html = html.replace('id=showConsole type=checkbox checked', 'id=showConsole type=checkbox')
 dst.write_text(html)
 PY
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
 prefix="home/username/.wine/drive_c"
 mkdir -p "$tmp/$prefix"
 "${MINGW32_CC:-i686-w64-mingw32-gcc}" -Wall -Wextra -Os -s -mwindows "$project/Scripts/viewport.c" -o "$tmp/$prefix/BVNViewport.exe"

@@ -5,10 +5,10 @@ const filename = require('../App/Web/st-jit/filename');
 const mountpoint = '/d_drive';
 const name = '作品.txt';
 const guestPath = mountpoint + '/' + filename.encode(name);
-const entry = (stamp) => ({timestamp: stamp, mode: 32768, size: 8});
+const entry = (stamp, revision) => ({timestamp: stamp, mode: 32768, size: 8, revision});
 
 async function test() {
-    let guest = entry(100), host = entry(100), failWrite = false;
+    let guest = entry(100), host = entry(100, 'original'), failWrite = false;
     let writeCount = 0, hostBytes = 'original', tempBytes;
     const notices = [];
     const scope = createContext({
@@ -30,16 +30,18 @@ async function test() {
             if (req.op === 'state') { notices.push(req.value); return; }
             assert.equal(req.path.join('/'), name);
             switch (req.op) {
-            case 'stat': return {lastModified: host.timestamp, size: host.size};
-            case 'begin': tempBytes = ''; return 'fixture';
+            case 'stat': return {lastModified: host.timestamp, size: host.size, revision: host.revision};
+            case 'begin':
+                assert.equal(req.expected, 'original', 'compare against the host revision selected by FSFS');
+                tempBytes = ''; return 'fixture';
             case 'chunk': tempBytes += Buffer.from(req.bytes, 'base64').toString(); return;
             case 'finish':
                 if (failWrite) throw Error('Swift finish rejected');
                 assert.equal(req.size, tempBytes.length);
                 writeCount++;
                 hostBytes = tempBytes;
-                host = entry(400);
-                return;
+                host = entry(400, 'persisted');
+                return {lastModified: host.timestamp, size: host.size, revision: host.revision};
             default: throw Error('Unexpected operation: ' + req.op);
             }
         }}}}}
@@ -59,7 +61,7 @@ async function test() {
     assert.equal((await flush()).ok, false, 'cannot confirm an unready mount');
     scope.startEmulator();
     guest = entry(200);
-    host = entry(300);
+    host = entry(100, 'different-content-same-size-and-time');
     const conflict = await flush();
     assert.equal(conflict.ok, false);
     assert.match(conflict.error, /作品\.txt/);
@@ -75,7 +77,7 @@ async function test() {
     assert.equal(notices.at(-1), visibleWarning, 'automatic success must not hide a skipped path');
     assert.equal((await flush()).ok, false, 'automatic sync must not allow restart after a conflict');
 
-    host = entry(100);
+    host = entry(100, 'original');
     failWrite = true;
     assert.equal((await flush()).ok, false, 'Swift rejection must block restart');
     assert.equal(hostBytes, 'original');
