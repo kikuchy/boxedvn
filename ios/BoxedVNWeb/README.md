@@ -24,3 +24,9 @@ D:の読み書きはiPadOSのファイル選択権限に基づきます。Window
 - `node Tests/drive-flush.test.cjs`: 配置済みのFSFSで同時更新・書き込み失敗・再試行を再現。
 - Xcodeの `ViewportUITests`: iPadシミュレーターでPortrait→Landscape→PortraitのSAIウィンドウ実寸をチェック。
 - iPadシミュレーターで `--drive-self-test` 起動: 試験用フォルダに対するWindowsのUnicodeファイル読み取り、一時ファイルの上書きリネーム、再オープン。個人のフォルダには触れません。
+
+## 解像度を変えずに差分描画を試す
+
+通常の `BoxedVNWeb` スキームは従来どおり全画面を更新します。比較する場合は、Xcodeの **Edit Scheme → Run → Arguments Passed On Launch** に `--partial-screen-updates` を追加します。引数を外せば通常の動作に戻ります。比較版はWebKitに渡す更新範囲だけを変えます。表示解像度、色、入力経路、Wineは共通です。
+
+`node Tests/partial-screen-updates.test.cjs` で、更新範囲、フレームの最終画素、サイズ変更時の全画面更新とフォールバックを確認できます。iPad実機で描画ラグが減るかは未確認です。

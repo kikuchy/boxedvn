@@ -1,5 +1,59 @@
 (() => {
     "use strict";
+    // Opt-in A/B probe. Keep the regular renderer until this is timed on
+    // hardware. This changes neither the guest mode nor the visible pixels.
+    if (typeof Module !== "undefined" && typeof Module.boxedwinePresentSoftwareFrame === "function"
+        && new URL(location.href).searchParams.get("partial-screen-updates") === "1") {
+        const original = Module.boxedwinePresentSoftwareFrame;
+        let canvas, context, previous, image, imageBuffer;
+        function invalidate() {
+            canvas = context = previous = image = imageBuffer = null;
+        }
+        Module.boxedwinePresentSoftwareFrame = function(w, h, buffer, state) {
+            const target = document.getElementById("boxedwine-webgl-canvas-0");
+            // Preserve the shell's fallback, first paint and size handling.
+            if (!target || !buffer || w <= 0 || h <= 0 || w * h > 2048 ** 2 || buffer.byteLength !== w * h * 4) {
+                invalidate();
+                return original.call(this, w, h, buffer, state);
+            }
+            if (target !== canvas || target.width !== w || target.height !== h || !context
+                || context.isContextLost?.() || previous?.length !== w * h) {
+                invalidate();
+                const result = original.call(this, w, h, buffer, state);
+                canvas = target;
+                context = target.getContext("2d");
+                if (context && !context.isContextLost?.()) previous = new Uint32Array(buffer.slice(0));
+                return result;
+            }
+            let useOriginal = false;
+            try {
+                const pixels = new Uint32Array(buffer);
+                let left = w, top = h, right = -1, bottom = -1;
+                for (let y = 0, i = 0; y < h; y++) {
+                    for (let x = 0; x < w; x++, i++) {
+                        if (pixels[i] === previous[i]) continue;
+                        previous[i] = pixels[i];
+                        if (x < left) left = x;
+                        if (x > right) right = x;
+                        if (y < top) top = y;
+                        bottom = y;
+                    }
+                }
+                if (right < 0) return;
+                if (buffer !== imageBuffer) {
+                    image = new ImageData(new Uint8ClampedArray(buffer), w, h);
+                    imageBuffer = buffer;
+                }
+                context.putImageData(image, 0, 0, left, top, right - left + 1, bottom - top + 1);
+            } catch (_) {
+                invalidate();
+                useOriginal = true;
+            } finally {
+                if (!useOriginal && state && typeof Atomics !== "undefined") Atomics.store(state, 0, 0);
+            }
+            if (useOriginal) return original.call(this, w, h, buffer, state);
+        };
+    }
     const chunk = 256 * 1024, limit = 192 * 1024 * 1024;
     const bridge = (op, path = [], data = {}) => window.webkit.messageHandlers.bvn.postMessage({op, path, ...data});
     const state = value => bridge("state", [], {value}).catch(() => {});

@@ -2,10 +2,18 @@ import XCTest
 
 final class ViewportTests: XCTestCase {
     func testSAILaunchAndRotation() {
+        launchAndRotate(extraArguments: [])
+    }
+
+    func testSAIPartialScreenUpdatesLaunchAndRotation() {
+        launchAndRotate(extraArguments: ["--partial-screen-updates"])
+    }
+
+    private func launchAndRotate(extraArguments: [String]) {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        app.launchArguments = ["--viewport-self-test"]
+        app.launchArguments = ["--viewport-self-test"] + extraArguments
         app.launch()
         let log = app.staticTexts["runtime-status"]
         let portrait = NSPredicate(format: "label CONTAINS %@", "BVNVIEW requested=820x1180")
