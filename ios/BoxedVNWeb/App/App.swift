@@ -28,6 +28,7 @@ final class Player: UIViewController, WKScriptMessageHandlerWithReply, WKNavigat
     private var lastSize = CGSize.zero
     private let status = UILabel()
     private let control = UIButton(type: .system)
+    private let inkMetrics = ProcessInfo.processInfo.arguments.contains("--ink-metrics")
 
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
@@ -79,6 +80,10 @@ final class Player: UIViewController, WKScriptMessageHandlerWithReply, WKNavigat
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.userContentController.addScriptMessageHandler(Bridge(self), contentWorld: .page, name: "bvn")
+        if inkMetrics, let file = Bundle.main.resourceURL?.appendingPathComponent("Web/st-jit/measure-ink.js"),
+           let js = try? String(contentsOf: file, encoding: .utf8) {
+            configuration.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         web = WKWebView(frame: .zero, configuration: configuration)
         web.isOpaque = false
         web.backgroundColor = .black
@@ -300,6 +305,14 @@ final class Player: UIViewController, WKScriptMessageHandlerWithReply, WKNavigat
                 NSLog("%@", String(line.prefix(240)))
                 #if targetEnvironment(simulator)
                 if ProcessInfo.processInfo.arguments.contains("--viewport-self-test") { announce(line) }
+                #endif
+            }
+            replyHandler(NSNull(), nil)
+        } else if op == "inkMetrics", inkMetrics {
+            if let value = request["value"] as? String, value.hasPrefix("BVNINK ") {
+                NSLog("%@", String(value.prefix(800)))
+                #if targetEnvironment(simulator)
+                if ProcessInfo.processInfo.arguments.contains("--viewport-self-test") { announce(value) }
                 #endif
             }
             replyHandler(NSNull(), nil)

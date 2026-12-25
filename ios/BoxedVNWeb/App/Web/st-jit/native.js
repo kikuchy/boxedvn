@@ -54,8 +54,21 @@
             if (useOriginal) return original.call(this, w, h, buffer, state);
         };
     }
+    if (window.BVNInk) {
+        const render = Module.boxedwinePresentSoftwareFrame;
+        Module.boxedwinePresentSoftwareFrame = function(...args) {
+            return window.BVNInk.present(render, this, args);
+        };
+        const refresh = refreshHostFolderFromHost;
+        refreshHostFolderFromHost = function(...args) {
+            return window.BVNInk.folder(refresh, this, args);
+        };
+    }
     const chunk = 256 * 1024, limit = 192 * 1024 * 1024;
-    const bridge = (op, path = [], data = {}) => window.webkit.messageHandlers.bvn.postMessage({op, path, ...data});
+    const bridge = (op, path = [], data = {}) => {
+        const send = () => window.webkit.messageHandlers.bvn.postMessage({op, path, ...data});
+        return op === "list" && window.BVNInk ? window.BVNInk.list(send) : send();
+    };
     const state = value => bridge("state", [], {value}).catch(() => {});
     const permission = async () => "granted";
     let mounted = null, viewport = null, surface = 0, running = false, report = "", resizeTimer = 0;
@@ -160,6 +173,7 @@
     const hello = bridge("hello").then(config => {
         mounted = config.mount ? directory([], config.mount) : null;
         window.BVNViewport(config.width, config.height);
+        window.BVNInk?.ready(config, new URL(location.href).searchParams.get("partial-screen-updates") === "1");
     });
     window.BVNViewport = (width, height) => {
         if (width <= 0 || height <= 0) return;

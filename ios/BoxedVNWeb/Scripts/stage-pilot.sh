@@ -19,7 +19,9 @@ trap 'rm -rf "$tmp"' EXIT
 patch -s -o "$tmp/fsfs.js" "$source_dir/st-jit/fsfs.js" "$project/Scripts/fsfs-native-revision.patch"
 mkdir -p "$destination/data" "$destination/st-jit"
 # Adapt this app's ST-JIT glue without changing the shared engine binary.
-python3 "$project/Scripts/bound-web-jit.py" "$engine_dir/boxedwine.js" "$destination/st-jit/boxedwine.js"
+python3 "$project/Scripts/bound-web-jit.py" "$engine_dir/boxedwine.js" "$tmp/bounded.js"
+python3 "$project/Scripts/instrument-ink.py" "$tmp/bounded.js" "$tmp/boxedwine.js"
+mv "$tmp/boxedwine.js" "$destination/st-jit/boxedwine.js"
 cp "$engine_dir/boxedwine.wasm" "$destination/st-jit/boxedwine.wasm"
 for name in boxedwine-shell.js boxedwine.css; do
   cp "$source_dir/st-jit/$name" "$destination/st-jit/$name"

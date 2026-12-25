@@ -46,3 +46,20 @@ schemes:
     profile:
       commandLineArguments:
         --partial-screen-updates: false
+  BoxedVNWeb-Metrics:
+    build:
+      targets:
+        BoxedVNWeb: all
+    test:
+      targets: [ViewportUITests]
+      commandLineArguments:
+        --ink-metrics: false
+        --partial-screen-updates: false
+    run:
+      commandLineArguments:
+        --ink-metrics: true
+        --partial-screen-updates: true
+    profile:
+      commandLineArguments:
+        --ink-metrics: false
+        --partial-screen-updates: false
