@@ -3,10 +3,10 @@
 (() => {
     "use strict";
     const now = () => performance.now();
-    const stats = values => {
+    const stats = (values, precision = 1) => {
         if (!values.length) return "—";
         const sort = [...values].sort((a, b) => a - b);
-        return [0.5, 0.95].map(p => Math.round(sort[Math.ceil(sort.length * p) - 1])).join("/");
+        return [0.5, 0.95].map(p => Math.round(sort[Math.ceil(sort.length * p) - 1] * precision) / precision).join("/");
     };
     let active, latest, out, loaded, partial, mount, poll, wrappedModule;
     const polls = [], listings = [];
@@ -40,8 +40,9 @@
         clearTimeout(stroke.timeout);
         active = null;
         if (!stroke.moves) return;
-        const ink = stroke.points.filter(p => p.first !== undefined && p.dark && p.lastConfirmed >= stroke.ended)
-                                 .map(p => p.first - p.at);
+        const inkPoints = stroke.points.filter(p => p.first !== undefined && p.dark && p.lastConfirmed >= stroke.ended);
+        const ink = inkPoints.map(p => p.first - p.at);
+        const split = inkPoints.filter(p => p.readAt !== undefined && p.readAt <= p.first);
         const end = now();
         const overlapping = polls.filter(p => p.from <= end && (p.until ?? end) >= stroke.start);
         if (poll && !overlapping.includes(poll)) overlapping.push(poll);
@@ -53,13 +54,18 @@
             kind: stroke.type, mode: partial ? "partial" : "full", mount, moves: stroke.moves,
             event: stats(stroke.events), dispatch: stats(stroke.dispatch), draw: stats(ink),
             matched: ink.length, samples: stroke.points.length, rgba:stats(stroke.rgba), present: stats(stroke.present),
+            x11Queue: stats(stroke.x11Queue), x11Events: stroke.x11Queue.length,
+            inputToX11: stats(split.map(p => p.readAt - p.at)),
+            x11ToInk: stats(split.map(p => p.first - p.readAt)), split: split.length,
+            compose: stats(stroke.compose, 10), composedFrames: stroke.compose.length,
             callbackHz: presentHz, submittedMiB: Math.round(stroke.pixels * 4 / 1048576 * 10) / 10,
             presents: stroke.writes, lists: lists.length, listMs:stats(lists.map(p => (p.until ?? end) - p.from)), folder: overlapping.map((p, i) => [p.reason, Math.round(durations[i]), p.until === undefined]),
         };
         emit("描画 " + (partial ? "差分" : "全画面") + "・" + stroke.type +
              "｜中央値/95% (ms)\n入力待ち " + fields.event + "｜Wasm呼出 " + fields.dispatch +
              "｜入力→線の画素 " + fields.draw + " (" + ink.length + "/" + stroke.points.length + ")\n提示JS " +
-             fields.present + "｜Canvas " + fields.submittedMiB + " MiB｜D: " +
+             fields.present + "\nX11待ち " + fields.x11Queue + "｜入力→X11 " + fields.inputToX11 +
+             "｜X11→線 " + fields.x11ToInk + " (" + fields.split + ")｜画面合成 " + fields.compose + "\nCanvas " + fields.submittedMiB + " MiB｜D: " +
              (!mount ? "未接続" : !overlapping.length ? "重なりなし"
                  : overlapping.length + "件・最長" + Math.round(Math.max(...durations)) + "ms") + (lists.length ? "・一覧 " + lists.length + "件" : ""), fields);
     }
@@ -96,7 +102,7 @@
         const surface = document.getElementById("boxedwine-webgl-canvas-0");
         if (!surface) return;
         const stroke = {id:event.pointerId, type:event.pointerType, surface, start:now(), ended:0,
-            points:[], events:[], dispatch:[], rgba:[], present:[], frames:0, pixels:0, writes:0, moves:0, sampleAt:-Infinity};
+            points:[], events:[], dispatch:[], rgba:[], present:[], x11Queue:[], compose:[], frames:0, pixels:0, writes:0, moves:0, sampleAt:-Infinity};
         active = stroke;
         stroke.timeout = setTimeout(() => {
             if (active !== stroke) return;
@@ -161,6 +167,25 @@
             p.lastConfirmed = t;
         }
     }
+    function x11Read(x, y, delay) {
+        const s = active;
+        if (!s || s.type !== "touch" || !Number.isFinite(delay) || delay < 0 || delay > 9000) return;
+        const t = now();
+        append(s.x11Queue, delay);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        // X timestamps and DOM/Wasm timestamps are different clocks. Compare
+        // elapsed ages only. Require one position/time match; never infer a
+        // read for coalesced or ambiguous samples.
+        let point;
+        for (const candidate of s.points) {
+            if (Math.abs(candidate.x-x) > 2 || Math.abs(candidate.y-y) > 2 ||
+                Math.abs(candidate.at - (t-delay)) > 8) continue;
+            if (point) return;
+            point = candidate;
+        }
+        if (point && point.readAt === undefined && t >= point.at &&
+            (point.first === undefined || t <= point.first)) point.readAt = t;
+    }
     function present(work, self, args) {
         // Observation runs outside the timing of the renderer itself.
         try { capture(args[0],args[1],args[2]); } catch (_) { latest = null; }
@@ -206,7 +231,9 @@
     window.addEventListener("pointermove",move,options);
     for (const type of ["pointerup","pointercancel","lostpointercapture"])
         window.addEventListener(type,end,options);
-    window.BVNInk = {ready,present,folder,list,
+    window.BVNInk = {ready,present,folder,list,x11Read,
+        compositeStart: () => active ? now() : -1,
+        compositeEnd: start => { if (active && start >= active.start) append(active.compose,now()-start); },
         conversionStart: () => active ? now() : undefined,
         conversionEnd: start => { if (active && start !== undefined) append(active.rgba,now()-start); }
     };

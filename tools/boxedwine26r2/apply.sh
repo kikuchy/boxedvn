@@ -10,11 +10,15 @@ if [[ -n "$(git -C "$engine" status --porcelain)" ]]; then
     echo "Use a clean 26R2 checkout; this does not overwrite local changes." >&2
     exit 65
 fi
-git -C "$engine" apply --check "$work/web-pen.patch" "$work/rename-parent-link.patch"
+patches=("$work/web-pen.patch" "$work/rename-parent-link.patch")
+if [[ "${BOXEDWINE_WEB_INK_PHASES:-0}" == 1 ]]; then
+    patches+=("$work/ink-phases.patch")
+fi
+git -C "$engine" apply --check "${patches[@]}"
 for name in include/boxedpen.h tools/boxedwin; do
     [[ ! -e "$engine/$name" ]] || { echo "Will not overwrite $name" >&2; exit 65; }
 done
-git -C "$engine" apply "$work/web-pen.patch" "$work/rename-parent-link.patch"
+git -C "$engine" apply "${patches[@]}"
 mkdir -p "$engine/tools/boxedwin"
 cp "$fork/include/boxedpen.h" "$engine/include/"
 for f in tablet.h patterns.h wintab.c; do cp "$fork/tools/boxedwin/$f" "$engine/tools/boxedwin/"; done

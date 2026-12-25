@@ -1,0 +1,70 @@
+diff --git a/source/x11/displaydata.cpp b/source/x11/displaydata.cpp
+--- a/source/x11/displaydata.cpp
++++ b/source/x11/displaydata.cpp
+@@ -20,6 +20,10 @@
+ #include "x11.h"
+ #include "kunixsocket.h"
+ 
++#if defined(__EMSCRIPTEN__) && !defined(BOXEDWINE_MULTI_THREADED)
++#include <emscripten/em_asm.h>
++#endif
++
+ DisplayData::DisplayData()
+ #ifndef BOXEDWINE_MULTI_THREADED
+ 	: cond(std::make_shared<BoxedWineCondition>(B("DisplayData::lockCond"))),
+@@ -93,6 +97,21 @@
+ 	if (index >= eventQueue.size()) {
+ 		return;
+ 	}
++#if defined(__EMSCRIPTEN__) && !defined(BOXEDWINE_MULTI_THREADED)
++	const XEvent& event = eventQueue.at(index);
++	// Observe real input removed by the guest, not a peek or XSendEvent.
++	if (event.type == MotionNotify && !event.xmotion.send_event) {
++		const U32 queued = XServer::getServer()->getEventTime() - event.xmotion.time;
++		EM_ASM({ globalThis.BVNInk?.x11Read($0, $1, $2 >>> 0); },
++			event.xmotion.x_root, event.xmotion.y_root, queued);
++	} else if (event.type == GenericEvent && !event.xcookie.send_event &&
++		event.xcookie.evtype == XI_RawMotion &&
++		event.xcookie.extension == XServer::getServer()->getExtensionInput2()) {
++		const U32 queued = XServer::getServer()->getEventTime() - event.xcookie.data;
++		// The cookie stores deltas, not absolute screen coordinates.
++		EM_ASM({ globalThis.BVNInk?.x11Read(null, null, $0 >>> 0); }, queued);
++	}
++#endif
+ 	eventQueue.erase(eventQueue.begin()+index);
+ 	if (eventQueue.empty()) {
+ 		KProcessPtr process = this->process.lock();
+diff --git a/source/x11/xserver.cpp b/source/x11/xserver.cpp
+--- a/source/x11/xserver.cpp
++++ b/source/x11/xserver.cpp
+@@ -20,6 +20,10 @@
+ #include "x11.h"
+ #include "knativesystem.h"
+ #include "ksocket.h"
++
++#if defined(__EMSCRIPTEN__) && !defined(BOXEDWINE_MULTI_THREADED)
++#include <emscripten/em_asm.h>
++#endif
+ 
+ #ifdef BOXEDWINE_OPENGL_OSMESA
+ #include "../../source/opengl/osmesa/osmesa.h"
+@@ -576,6 +580,9 @@
+ 		return;
+ 	}
+ 	screen->getInput()->runOnUiThread([screen, this]() {
++#if defined(__EMSCRIPTEN__) && !defined(BOXEDWINE_MULTI_THREADED)
++		const double started = EM_ASM_DOUBLE({ return globalThis.BVNInk?.compositeStart() ?? -1; });
++#endif
+ 		screen->clear();
+ 		// Recompose every mapped window in stacking order, including cached ones.
+ 		// A second pass over only dirty windows can cover a clean foreground dialog.
+@@ -583,4 +590,9 @@
+ 			if (child->c_class == InputOutput) child->draw();
+ 			return true;
+ 		});
++#if defined(__EMSCRIPTEN__) && !defined(BOXEDWINE_MULTI_THREADED)
++		if (started >= 0) {
++			EM_ASM({ globalThis.BVNInk?.compositeEnd($0); }, started);
++		}
++#endif
+ 		screen->present();

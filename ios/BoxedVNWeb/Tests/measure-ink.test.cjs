@@ -106,3 +106,60 @@ test('a normal UI tap produces no stroke report', () => {
     a.tick(800);
     assert.equal(a.rows.length,0);
 });
+
+test('isolates guest X11 queue, the corresponding input-to-ink phases, and composition', () => {
+    const a = fixture(null,true);
+    a.frame(1);
+    a.pointer('down',10,4,5);
+    a.pointer('move',40,7,8);
+    a.setTime(64);
+    a.probe.x11Read(7,8,24);
+    a.probe.x11Read(19,20,100); // not this ink point
+    a.setTime(66);
+    const start = a.probe.compositeStart();
+    a.setTime(70); a.probe.compositeEnd(start);
+    a.ink(7,8,true);
+    a.frame(80);
+    a.pointer('up',100,7,8);
+    a.frame(150);
+    a.tick(800);
+    assert.equal(a.rows[0].x11Queue,'24/100');
+    assert.equal(a.rows[0].inputToX11,'24/24');
+    assert.equal(a.rows[0].x11ToInk,'16/16');
+    assert.equal(a.rows[0].split,1);
+    assert.equal(a.rows[0].compose,'4/4');
+    assert.doesNotMatch(JSON.stringify(a.rows[0]),/readAt|clientX/);
+});
+
+test('no phase estimate is fabricated if the engine emits no hooks', () => {
+    const a = fixture(null,true);
+    a.frame(1);
+    a.pointer('down',10,4,5);
+    a.pointer('move',40,7,8);
+    a.ink(7,8,true);
+    a.frame(80);
+    a.pointer('up',100,7,8);
+    a.frame(150);
+    a.tick(800);
+    const r = a.rows[0];
+    assert.equal(r.matched,1);
+    assert.equal(r.split,0);
+    assert.equal(r.compose,'—');
+    assert.equal(r.inputToX11,'—');
+});
+
+test('raw moves count toward X11 wait but never create an ink match', () => {
+    const a = fixture(null,false);
+    a.frame(1);
+    a.pointer('down',10,4,5);
+    a.pointer('move',40,0,0);
+    a.setTime(60);
+    a.probe.x11Read(null,null,20);
+    a.ink(0,0,true);
+    a.frame(80);
+    a.pointer('up',100,0,0);
+    a.frame(150);
+    a.tick(800);
+    assert.equal(a.rows[0].x11Queue,'20/20');
+    assert.equal(a.rows[0].split,0);
+});

@@ -43,6 +43,15 @@ D:の読み書きはiPadOSのファイル選択権限に基づきます。Window
 - **色変換**は全画面のRGBA変換、**提示JS**はCanvasへの描画処理、**Canvas MiB**はAPIに渡した描画範囲をRGBA容量で換算した目安です。Boxedwine内のデスクトップ合成時間やGPU実転送量、実際の表示FPSではありません。
 - **D:** は重なった外部変更確認の時間と、フォルダ一覧の呼び出しを示します。iCloud同期の完了や、周期的な確認がラグの原因であることを単独では示しません。
 
+### Wineへの入力待ちと画面合成を分ける
+
+26R2のクリーンなチェックアウトに `BOXEDWINE_WEB_INK_PHASES=1 bash tools/boxedwine26r2/apply.sh <Boxedwine>` を実行し、Emscripten 5.0.7 で `make jit`。`Scripts/stage-pilot.sh` でこのビルドを選び、Metricsスキームから起動します。標準のビルドでは以下の項目は「—」になります。
+
+- **X11待ち**は、Boxedwineが指の移動イベントを作ってからWine側が取り出すまでです。相対移動のイベントは待ち時間だけ集計します。
+- **入力→X11／X11→線**は、入力位置・時刻とWineが取り出したイベントが一意に対応し、実際に線が残った点だけを分けて集計します。後者には、Windowsの入力処理、SAIの描画、Boxedwineへの受け渡しやフレーム待ちが含まれます。SAI内部のCPU時間ではありません。
+- **画面合成**は、BoxedwineがX11デスクトップを消去し、ウィンドウを順番に合成する区間です。その後に行うRGBA変換やCanvasへの受け渡しは含みません。
+- まず指で計測します。Apple PencilのWinTabパケット消費時刻と、メニューやダイアログ固有の表示時間はこの計測の対象外です。
+
 色変換の数値が「—」なら、以前の生成済みエンジン素材を使用しています。READMEの手順どおりに元の素材で `Scripts/stage-pilot.sh` を実行してください。
 
 `node Tests/measure-ink.test.cjs` と `python3 Tests/instrument-ink.test.py` で計測と色変換フックを検証できます。
