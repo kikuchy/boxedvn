@@ -38,12 +38,3 @@ schemes:
         BoxedVNWeb: all
     test:
       targets: [ViewportUITests]
-  BoxedVNWeb-Lightweight:
-    build:
-      targets:
-        BoxedVNWeb: all
-    test:
-      targets: [ViewportUITests]
-    run:
-      commandLineArguments:
-        --lightweight-display: true

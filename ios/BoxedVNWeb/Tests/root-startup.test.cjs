@@ -11,7 +11,7 @@ const fixture = Uint8Array.of(80, 75, 3, 4);
 function setup(status) {
     const fetches = [], fallback = [], copies = [], installs = [];
     const scope = {
-        URL, URLSearchParams, location: {href: 'http://127.0.0.1:12345/session/st-jit/player.html'},
+        URL, location: {href: 'http://127.0.0.1:12345/session/st-jit/player.html'},
         fetch: async url => { fetches.push(url); return {status, arrayBuffer: async () => fixture.buffer}; },
         loadFile: (prefix, name, done) => { fallback.push([prefix, name]); return Promise.resolve(done(fixture)); },
         createFile: (...args) => copies.push(args),

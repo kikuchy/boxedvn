@@ -146,7 +146,7 @@ final class Player: UIViewController, WKScriptMessageHandlerWithReply, WKNavigat
         #else
         let test = false
         #endif
-        var params: [String:String] = [
+        let params: [String:String] = [
             "root": "pilot-wine11.zip", "app": "sai-trial.zip", "p": test ? "c:/BVNDriveTest.exe" : "c:/BVNViewport.exe",
             "w": "c:/files", "overlay": "viewport.zip", "rootBase": "../data/", "appBase": "../data/",
             "sound": "false", "storage": mountName.isEmpty ? "memory" : "hostfolder", "rootfs": "memory",
@@ -154,7 +154,6 @@ final class Player: UIViewController, WKScriptMessageHandlerWithReply, WKNavigat
             "webpen": "1", "wine-override": "nomono", "webpen-virtual-hover": "1", "auto": "true",
             "network": "false", "overlayBase": "../data/"
         ]
-        if ProcessInfo.processInfo.arguments.contains("--lightweight-display") { params["lightweightDisplay"] = "1" }
         c.queryItems = params.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
         if let url = c.url { announce("SAIを起動しています…"); web.load(URLRequest(url: url)) }
     }

@@ -107,16 +107,9 @@
         mounted = config.mount ? directory([], config.mount) : null;
         window.BVNViewport(config.width, config.height);
     });
-    const lightweightDisplay = new URLSearchParams(location.search).get("lightweightDisplay") === "1";
-    function logicalViewport(width, height) {
-        // Reduce both axes equally without making the Windows desktop smaller
-        // than its supported minimum. CSS still fills the native iPad view.
-        const scale = lightweightDisplay ? Math.min(1, Math.max(5 / 6, 640 / width, 480 / height)) : 1;
-        return {width: Math.max(640, Math.round(width * scale)), height: Math.max(480, Math.round(height * scale))};
-    }
     window.BVNViewport = (width, height) => {
         if (width <= 0 || height <= 0) return;
-        viewport = logicalViewport(width, height);
+        viewport = {width: Math.max(640, width|0), height: Math.max(480, height|0)};
         if (surface) fitSurface();
         clearTimeout(resizeTimer);
         resizeTimer = setTimeout(writeViewport, 120);
@@ -174,7 +167,7 @@
     };
     const originalStart = startEmulator;
     startEmulator = () => {
-        const initial = viewport || logicalViewport(window.innerWidth, window.innerHeight);
+        const initial = viewport || {width: window.innerWidth, height: window.innerHeight};
         surface = Math.max(768, initial.width, initial.height);
         Config.resolution = surface + "x" + surface;
         fitSurface();
