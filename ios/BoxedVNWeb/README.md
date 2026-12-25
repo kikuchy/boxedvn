@@ -1,6 +1,6 @@
 # BoxedVN Web for iPad — 26R2 試作
 
-既存のネイティブ版BoxedVNとは別アプリです。iPad内のWKWebViewでBoxedWine 26R2 ST Wasm JIT版とWineを実行します。Mac側でサーバーを起動する必要はありません。
+既存のネイティブ版BoxedVNとは別アプリです。iPad内のWKWebViewでBoxedWine 26R2 ST Wasm JIT版とWineを実行します。 実機で観測したWebKitのメモリ増加を抑えるため、1回の起動中に新しくJITへ渡すWasmコードを96 MiBまでに抑えます。上限後も既に変換したコードは使い、未変換の箇所はインタープリターで実行します。96 MiBはプロセス全体の上限ではありません。Mac側でサーバーを起動する必要はありません。
 
 ## Xcodeから試す
 
@@ -19,6 +19,7 @@ D:の読み書きはiPadOSのファイル選択権限に基づきます。Window
 
 ## テスト
 
+- `python3 Tests/bound-web-jit.test.py`: JITの上限到達後に既存のインタープリター移行経路へ入ることを確認。
 - `node Tests/filename.test.cjs`: BoxedWineの内部エスケープと実ファイル名の往復。
 - `node Tests/drive-flush.test.cjs`: 配置済みのFSFSで同時更新・書き込み失敗・再試行を再現。
 - Xcodeの `ViewportUITests`: iPadシミュレーターでPortrait→Landscape→PortraitのSAIウィンドウ実寸をチェック。

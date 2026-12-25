@@ -15,9 +15,9 @@ for name in pilot-wine11.zip sai-trial.zip; do
 done
 test -s "$source_dir/touch.js"
 mkdir -p "$destination/data" "$destination/st-jit"
-for name in boxedwine.js boxedwine.wasm; do
-  cp "$engine_dir/$name" "$destination/st-jit/$name"
-done
+# Adapt this app's ST-JIT glue without changing the shared engine binary.
+python3 "$project/Scripts/bound-web-jit.py" "$engine_dir/boxedwine.js" "$destination/st-jit/boxedwine.js"
+cp "$engine_dir/boxedwine.wasm" "$destination/st-jit/boxedwine.wasm"
 for name in boxedwine-shell.js boxedwine.css fsfs.js; do
   cp "$source_dir/st-jit/$name" "$destination/st-jit/$name"
 done
