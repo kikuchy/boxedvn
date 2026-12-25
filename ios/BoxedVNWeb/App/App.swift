@@ -136,7 +136,7 @@ final class Player: UIViewController, WKScriptMessageHandlerWithReply, WKNavigat
             "root": "pilot-wine11.zip", "app": "sai-trial.zip", "p": test ? "c:/BVNDriveTest.exe" : "c:/BVNViewport.exe",
             "w": "c:/files", "overlay": "viewport.zip", "rootBase": "../data/", "appBase": "../data/",
             "sound": "false", "storage": mountName.isEmpty ? "memory" : "hostfolder", "rootfs": "memory",
-            "resolution": "\(width)x\(height)", "env": "WINEDLLOVERRIDES:wintab32:n",
+            "resolution": "\(width)x\(height)", "env": "\"WINEDLLOVERRIDES:wintab32=n\"",
             "webpen": "1", "wine-override": "nomono", "webpen-virtual-hover": "1", "auto": "true",
             "network": "false", "overlayBase": "../data/"
         ]
