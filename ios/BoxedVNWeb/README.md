@@ -27,6 +27,6 @@ D:の読み書きはiPadOSのファイル選択権限に基づきます。Window
 
 ## 解像度を変えずに差分描画を試す
 
-通常の `BoxedVNWeb` スキームは従来どおり全画面を更新します。比較する場合は、Xcodeの **Edit Scheme → Run → Arguments Passed On Launch** に `--partial-screen-updates` を追加します。引数を外せば通常の動作に戻ります。比較版はWebKitに渡す更新範囲だけを変えます。表示解像度、色、入力経路、Wineは共通です。
+`BoxedVNWeb` スキームでは、Xcodeで **Run** すると差分更新を試せます。従来の全画面更新と比較するには、**Edit Scheme → Run → Arguments Passed On Launch** で `--partial-screen-updates` のチェックを外してください。XcodeのRunを使わずにホーム画面から起動する場合、差分更新は有効になりません。比較版はWebKitに渡す更新範囲だけを変えます。表示解像度、色、入力経路、Wineは共通です。
 
 `node Tests/partial-screen-updates.test.cjs` で、更新範囲、フレームの最終画素、サイズ変更時の全画面更新とフォールバックを確認できます。iPad実機で描画ラグが減るかは未確認です。

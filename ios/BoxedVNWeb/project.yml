@@ -38,3 +38,11 @@ schemes:
         BoxedVNWeb: all
     test:
       targets: [ViewportUITests]
+      commandLineArguments:
+        --partial-screen-updates: false
+    run:
+      commandLineArguments:
+        --partial-screen-updates: true
+    profile:
+      commandLineArguments:
+        --partial-screen-updates: false
