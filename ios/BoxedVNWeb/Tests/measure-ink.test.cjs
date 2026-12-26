@@ -59,7 +59,7 @@ test('reports visible ink only after it persists past release; reports overlappi
     a.setTime(90); resolve(true); assert.equal(await p,true);
     a.pointer('up',100,7,8);
     a.frame(150);
-    a.tick(800);
+    a.tick(2600);
     assert.equal(a.rows.length,1);
     const r = a.rows[0];
     assert.equal(r.event,'4/4');
@@ -88,7 +88,7 @@ test('a transient cursor/mark and an unmounted D: are not reported as a complete
     a.ink(7,8,false);
     a.pointer('up',100,7,8);
     a.frame(150);
-    a.tick(800);
+    a.tick(2600);
     assert.equal(a.rows[0].matched,0);
     assert.equal(a.rows[0].draw,'—');
     assert.equal(a.rows[0].dispatch,'—');
@@ -103,7 +103,7 @@ test('a normal UI tap produces no stroke report', () => {
     a.pointer('down',10,4,5);
     a.pointer('up',20,4,5);
     a.frame(150);
-    a.tick(800);
+    a.tick(2600);
     assert.equal(a.rows.length,0);
 });
 
@@ -122,7 +122,7 @@ test('isolates guest X11 queue, the corresponding input-to-ink phases, and compo
     a.frame(80);
     a.pointer('up',100,7,8);
     a.frame(150);
-    a.tick(800);
+    a.tick(2600);
     assert.equal(a.rows[0].x11Queue,'24/100');
     assert.equal(a.rows[0].inputToX11,'24/24');
     assert.equal(a.rows[0].x11ToInk,'16/16');
@@ -140,7 +140,7 @@ test('no phase estimate is fabricated if the engine emits no hooks', () => {
     a.frame(80);
     a.pointer('up',100,7,8);
     a.frame(150);
-    a.tick(800);
+    a.tick(2600);
     const r = a.rows[0];
     assert.equal(r.matched,1);
     assert.equal(r.split,0);
@@ -159,7 +159,7 @@ test('raw moves count toward X11 wait but never create an ink match', () => {
     a.frame(80);
     a.pointer('up',100,0,0);
     a.frame(150);
-    a.tick(800);
+    a.tick(2600);
     assert.equal(a.rows[0].x11Queue,'20/20');
     assert.equal(a.rows[0].split,0);
 });
@@ -187,7 +187,7 @@ test('splits matching backing pixels from X11 acceptance to compositor', () => {
     a.frame(80);
     a.pointer('up',100,7,8);
     a.frame(150);
-    a.tick(800);
+    a.tick(2600);
     const r = a.rows[0];
     assert.equal(r.x11Output,1);
     assert.equal(r.x11OutputAfterRead,1);
@@ -208,7 +208,7 @@ test('rejects a transient backing candidate and avoids publication of coordinate
     a.frame(80);
     a.pointer('up',100,7,8);
     a.frame(150);
-    a.tick(800);
+    a.tick(2600);
     const r = a.rows[0];
     assert.equal(r.inputToX11Output,'35/35');
     assert.equal(r.x11OutputToInk,'5/5');
@@ -227,7 +227,7 @@ test('never claims pixels arrived when nothing remains after release', () => {
     a.pointer('up',100,7,8);
     a.ink(7,8,false);
     a.frame(150);
-    a.tick(800);
+    a.tick(2600);
     assert.equal(a.rows[0].x11Output,0);
     assert.equal(a.rows[0].x11OutputToInk,'—');
 });
@@ -243,10 +243,57 @@ test('slice trace is inactive outside a stroke; reports only contained windows w
     a.probe.runSlice(73,76,200,500,200,50,75,20,100,60,10);
     a.ink(7,8,true); a.frame(80); a.pointer('up',100,7,8);
     a.probe.runSlice(99,102,200,500,200,50,75,20,100,60,10);
-    a.frame(150); a.tick(800); assert.equal(a.probe.sliceActive(),false);
+    a.frame(150); a.tick(2600); assert.equal(a.probe.sliceActive(),false);
     const trace = a.rows[0].cpuSlices;
     assert.deepEqual(trace.readToInk,{windowMs:20,n:2,edges:1,runMs:[2.7,1.3,1.2],sysMs:[0.5,0.3,0.2],schedulerQuota:[2100,1050,130]});
     assert.deepEqual(trace.stroke.runMs,[5.9,2.7,3.2]);
     assert.equal(trace.stroke.edges,1); assert.equal(trace.dropped,0);
     assert.doesNotMatch(JSON.stringify(trace),/path|command|pointer/);
+});
+
+function pendingInk() {
+    const a = fixture(null,false);
+    a.frame(1);
+    a.pointer('down',10,4,5);
+    a.pointer('move',40,7,8);
+    a.pointer('up',100,7,8);
+    return a;
+}
+test('includes persistent ink first observed 900 ms after release', () => {
+    const a = pendingInk();
+    a.frame(150);
+    a.tick(750);
+    assert.equal(a.rows.length,0);
+    a.ink(7,8,true);
+    a.frame(1000);
+    a.frame(2599);
+    a.tick(2600);
+    assert.equal(a.rows[0].draw,'960/960');
+    assert.equal(a.rows[0].matched,1);
+    assert.deepEqual(a.rows[0].observation,{stop:'window', targetMs:2500,
+        postUpMs:2500, postUpFrames:3, unmatched:0, x11Matched:0});
+});
+test('separates observed frames with no ink from a lack of post-release frames', () => {
+    const noInk = pendingInk(), noFrames = pendingInk();
+    noInk.frame(1000);
+    noInk.tick(2600);
+    noFrames.tick(2600);
+    for (const a of [noInk,noFrames]) {
+        assert.equal(a.rows[0].matched,0);
+        assert.equal(a.rows[0].observation.unmatched,1);
+    }
+    assert.equal(noInk.rows[0].observation.postUpFrames,1);
+    assert.equal(noFrames.rows[0].observation.postUpFrames,0);
+});
+test('flags a truncated window and ignores frames past the deadline', () => {
+    const a = pendingInk();
+    a.pointer('down',1100,3,3);
+    assert.equal(a.rows[0].observation.stop,'nextStroke');
+    assert.equal(a.rows[0].observation.postUpMs,1000);
+    const b = pendingInk();
+    b.ink(7,8,true);
+    b.frame(2700); // callback ran before a delayed timer
+    b.tick(2702);
+    assert.equal(b.rows[0].matched,0);
+    assert.equal(b.rows[0].observation.postUpFrames,0);
 });

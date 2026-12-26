@@ -3,6 +3,7 @@
 (() => {
     "use strict";
     const now = () => performance.now();
+    const postUpWindowMs = 2500;
     const stats = (values, precision = 1) => {
         if (!values.length) return "—";
         const sort = [...values].sort((a, b) => a - b);
@@ -61,12 +62,12 @@
         if (s.cpuSlices.length<6000) s.cpuSlices.push(slice);
         else s.cpuDropped++;
     }
-    function finish(stroke) {
+    function finish(stroke, stop) {
         if (stroke !== active) return;
         clearTimeout(stroke.timeout);
         active = null;
         if (!stroke.moves) return;
-        const inkPoints = stroke.points.filter(p => p.first !== undefined && p.dark && p.lastConfirmed >= stroke.ended);
+        const inkPoints = stroke.points.filter(p => p.first !== undefined && p.dark && stroke.ended && p.lastConfirmed >= stroke.ended);
         const ink = inkPoints.map(p => p.first - p.at);
         const split = inkPoints.filter(p => p.readAt !== undefined && p.readAt <= p.first);
         const witnessed = inkPoints.filter(p => p.x11At !== undefined && p.x11At <= p.first);
@@ -84,7 +85,12 @@
         const fields = {
             kind: stroke.type, mode: partial ? "partial" : "full", mount, moves: stroke.moves,
             event: stats(stroke.events), dispatch: stats(stroke.dispatch), draw: stats(ink),
-            matched: ink.length, samples: stroke.points.length, rgba:stats(stroke.rgba), present: stats(stroke.present),
+            matched: ink.length, samples: stroke.points.length,
+            observation: {stop, targetMs: postUpWindowMs,
+                postUpMs: stroke.ended ? Math.round(Math.min(end - stroke.ended, postUpWindowMs)) : null,
+                postUpFrames: stroke.postUpFrames, unmatched: stroke.points.length - ink.length,
+                x11Matched: stroke.points.filter(p => p.readAt !== undefined).length},
+            rgba:stats(stroke.rgba), present: stats(stroke.present),
             x11Queue: stats(stroke.x11Queue), x11Events: stroke.x11Queue.length,
             inputToX11: stats(split.map(p => p.readAt - p.at)),
             x11ToInk: stats(split.map(p => p.first - p.readAt)), split: split.length,
@@ -111,7 +117,8 @@
         };
         emit("描画 " + (partial ? "差分" : "全画面") + "・" + stroke.type +
              "｜中央値/95% (ms)\n入力待ち " + fields.event + "｜Wasm呼出 " + fields.dispatch +
-             "｜入力→線の画素 " + fields.draw + " (" + ink.length + "/" + stroke.points.length + ")\n提示JS " +
+             "｜入力→線の画素 " + fields.draw + " (" + ink.length + "/" + stroke.points.length + ")" +
+             (!stroke.postUpFrames ? " 離した後の画面なし" : stop==="nextStroke" ? " 次の線で観測終了" : "") + "\n提示JS " +
              fields.present + "\nX11待ち " + fields.x11Queue + "｜入力→X11 " + fields.inputToX11 +
              "｜X11→線 " + fields.x11ToInk + " (" + fields.split + ")｜画面合成 " + fields.compose + "\nCanvas " + fields.submittedMiB + " MiB｜D: " +
              (!mount ? "未接続" : !overlapping.length ? "重なりなし"
@@ -144,18 +151,17 @@
             !["canvas", "boxedwine-webgl-canvas-0"].includes(event.target?.id)) return;
         if (active) {
             if (!active.ended) return;
-            finish(active);
+            finish(active, now() >= active.observeUntil ? "window" : "nextStroke");
         }
         hookInput();
         const surface = document.getElementById("boxedwine-webgl-canvas-0");
         if (!surface) return;
         const stroke = {id:event.pointerId, type:event.pointerType, surface, start:now(), ended:0,
-            points:[], events:[], dispatch:[], rgba:[], present:[], x11Queue:[], compose:[], cpuSlices:[], cpuDropped:0, frames:0, pixels:0, writes:0, moves:0, sampleAt:-Infinity};
+            points:[], events:[], dispatch:[], rgba:[], present:[], x11Queue:[], compose:[], cpuSlices:[], cpuDropped:0, frames:0, postUpFrames:0, pixels:0, writes:0, moves:0, sampleAt:-Infinity};
         active = stroke;
         stroke.timeout = setTimeout(() => {
             if (active !== stroke) return;
-            stroke.ended = now();
-            finish(stroke);
+            finish(stroke, "noRelease");
         }, 9000);
     }
     function matches(buffer, w, h) {
@@ -196,7 +202,8 @@
         s.ended = now();
         clearTimeout(s.timeout);
         // Give the real brush time to catch up; the mark must remain after release.
-        s.timeout = setTimeout(() => finish(s), 650);
+        s.observeUntil = s.ended + postUpWindowMs;
+        s.timeout = setTimeout(() => finish(s, "window"), postUpWindowMs);
     }
     function capture(w, h, buffer) {
         if (!matches(buffer,w,h)) { latest = null; return; }
@@ -205,6 +212,8 @@
         const s = active;
         if (!s) return;
         const t = now();
+        if (s.ended && t > s.observeUntil) return;
+        if (s.ended) s.postUpFrames++;
         if (!s.frameAt) s.frameAt = t;
         s.lastFrame = t;
         s.frames++;
